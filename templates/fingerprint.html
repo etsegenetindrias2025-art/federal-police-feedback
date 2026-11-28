@@ -291,7 +291,8 @@
         /* ------------------------------------------------------------
            VOICE GUIDE  (built into this page, no extra file needed)
            - Amharic    : your recordings in static/audio/Am/
-           - Afan Oromo : your recordings in static/audio/Om/   (the old folder static/audio/afan.or/ is tried as a backup)
+           - Afan Oromo : your recordings in static/audio/Om/   (the old folder static/audio/afan.or/ is tried as a backup).
+           The same folders under /audio/ (the Vercel "public" folder) are also tried.
            - English    : browser AI voice (speechSynthesis)
 
            To change a recording, only edit the file names below
@@ -302,11 +303,11 @@
 
         const VOICE = {
             am: {
-                folders: ['/static/audio/Am/'],
+                folders: ['/static/audio/Am/', '/audio/Am/'],
                 files: { finger: ['Finger-am', 'Finger am'], language: 'Language', service: 'Service-1', rate: 'Rate', comment: 'Comment', thanks: 'Thanks-1' }
             },
             om: {
-                folders: ['/static/audio/Om/', '/static/audio/afan.or/'],
+                folders: ['/static/audio/Om/', '/static/audio/afan.or/', '/audio/Om/'],
                 files: { finger: 'Fingure', language: 'Kuankua', service: ['Service-or', 'Service or'], rate: ['Rate-or', 'Rate or'], comment: ['Comment-or', 'Comment or'], thanks: 'Th-1' }
             }
         };
@@ -377,7 +378,7 @@
                     if (await playUrl(url, token)) return;
                 }
             }
-            if (token === playToken) explainFailure(tried);
+            if (token === playToken) explainFailure(tried.filter(u => !u.includes('%20')));   // keep the red message short
         }
 
         // Plays recordings in order, e.g. playVoice('om', 'rate', 'comment')
