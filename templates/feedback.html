@@ -220,23 +220,23 @@
         <!-- Rating Emojis -->
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4 mb-6">
             <div onclick="selectRating('1')" id="rate-1" class="rating-card drop-anim-1 p-5 rounded-2xl flex flex-col items-center justify-center space-y-2">
-                <span class="emoji text-4xl md:text-5xl">😡1</span>
+                <span class="emoji text-4xl md:text-5xl">😡</span>
                 <span class="lbl-1 font-bold text-xs text-white tracking-wide"></span>
             </div>
             <div onclick="selectRating('2')" id="rate-2" class="rating-card drop-anim-2 p-5 rounded-2xl flex flex-col items-center justify-center space-y-2">
-                <span class="emoji text-4xl md:text-5xl">🙁2</span>
+                <span class="emoji text-4xl md:text-5xl">🙁</span>
                 <span class="lbl-2 font-bold text-xs text-white tracking-wide"></span>
             </div>
             <div onclick="selectRating('3')" id="rate-3" class="rating-card drop-anim-3 p-5 rounded-2xl flex flex-col items-center justify-center space-y-2">
-                <span class="emoji text-4xl md:text-5xl">😐3</span>
+                <span class="emoji text-4xl md:text-5xl">😐</span>
                 <span class="lbl-3 font-bold text-xs text-white tracking-wide"></span>
             </div>
             <div onclick="selectRating('4')" id="rate-4" class="rating-card drop-anim-4 p-5 rounded-2xl flex flex-col items-center justify-center space-y-2">
-                <span class="emoji text-4xl md:text-5xl">😊4</span>
+                <span class="emoji text-4xl md:text-5xl">😊</span>
                 <span class="lbl-4 font-bold text-xs text-white tracking-wide"></span>
             </div>
             <div onclick="selectRating('5')" id="rate-5" class="rating-card drop-anim-5 p-5 rounded-2xl flex flex-col items-center justify-center space-y-2">
-                <span class="emoji text-4xl md:text-5xl">😍5</span>
+                <span class="emoji text-4xl md:text-5xl">😍</span>
                 <span class="lbl-5 font-bold text-xs text-white tracking-wide"></span>
             </div>
         </div>
@@ -311,7 +311,7 @@
         /* ------------------------------------------------------------
            VOICE GUIDE  (built into this page, no extra file needed)
            - Amharic    : your recordings in static/audio/Am/
-           - Afan Oromo : your recordings in static/audio/afan.or/
+           - Afan Oromo : your recordings in static/audio/Om/   (the old folder static/audio/afan.or/ is tried as a backup)
            - English    : browser AI voice (speechSynthesis)
 
            To change a recording, only edit the file names below
@@ -322,11 +322,11 @@
 
         const VOICE = {
             am: {
-                folder: '/static/audio/Am/',
+                folders: ['/static/audio/Am/'],
                 files: { finger: ['Finger-am', 'Finger am'], language: 'Language', service: 'Service-1', rate: 'Rate', comment: 'Comment', thanks: 'Thanks-1' }
             },
             om: {
-                folder: '/static/audio/afan.or/',
+                folders: ['/static/audio/Om/', '/static/audio/afan.or/'],
                 files: { finger: 'Fingure', language: 'Kuankua', service: ['Service-or', 'Service or'], rate: ['Rate-or', 'Rate or'], comment: ['Comment-or', 'Comment or'], thanks: 'Th-1' }
             }
         };
@@ -343,12 +343,12 @@
             if (!box) {
                 box = document.createElement('div');
                 box.id = 'voice-debug';
-                box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#7f1d1d;color:#fff;padding:10px 14px;border-radius:10px;font:12px/1.4 monospace;word-break:break-all';
+                box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#7f1d1d;color:#fff;padding:10px 14px;border-radius:10px;font:12px/1.4 monospace;word-break:break-all;white-space:pre-line';
                 document.body.appendChild(box);
             }
             box.textContent = message;
             clearTimeout(box._timer);
-            box._timer = setTimeout(() => box.remove(), 7000);
+            box._timer = setTimeout(() => box.remove(), 9000);
         }
 
         function stopAllVoice() {
@@ -358,7 +358,7 @@
             if (currentResolve) { const done = currentResolve; currentResolve = null; done(); }
         }
 
-        // Plays one file. Resolves true if it played (or was cancelled / blocked), false if the file could not be loaded.
+        // Plays one file. Resolves true if it played (or was cancelled / blocked), false if the file could not be played.
         function playUrl(url, token) {
             return new Promise(resolve => {
                 if (token !== playToken) return resolve(true);
@@ -374,15 +374,30 @@
             });
         }
 
+        // Asks the server about each file we tried, so the red message says WHY it failed (404 = missing, 200 = exists but cannot be decoded)
+        async function explainFailure(tried) {
+            const lines = await Promise.all(tried.map(async url => {
+                try {
+                    const r = await fetch(url, { method: 'HEAD' });
+                    return `${url}  ->  HTTP ${r.status}${r.ok ? ' (file exists, but this browser cannot play it)' : ' (not found on server)'}`;
+                } catch (e) {
+                    return `${url}  ->  network error`;
+                }
+            }));
+            voiceDebug('Cannot play audio:\n' + lines.join('\n'));
+        }
+
         async function playFile(cfg, candidates, token) {
             const names = Array.isArray(candidates) ? candidates : [candidates];
             const tried = [];
-            for (const name of names) {
-                const url = encodeURI(`${cfg.folder}${name}.m4a`);   // encodeURI handles file names with spaces
-                tried.push(url);
-                if (await playUrl(url, token)) return;
+            for (const folder of cfg.folders) {
+                for (const name of names) {
+                    const url = encodeURI(`${folder}${name}.m4a`);   // encodeURI handles file names with spaces
+                    tried.push(url);
+                    if (await playUrl(url, token)) return;
+                }
             }
-            if (token === playToken) voiceDebug('Audio file not found: ' + tried.join('   or   '));
+            if (token === playToken) explainFailure(tried);
         }
 
         // Plays recordings in order, e.g. playVoice('om', 'rate', 'comment')
@@ -602,7 +617,7 @@
             'good', 'great', 'excellent', 'satisfied', 'happy', 'thank', 'wonderful', 'nice', 'awesome'
         ];
 
-        const emojiMap = { '1': '😡1', '2': '🙁2', '3': '😐3', '4': '😊4', '5': '😍5' };
+        const emojiMap = { '1': '😡', '2': '🙁', '3': '😐', '4': '😊', '5': '😍' };
 
         function showAlert(message) {
             document.getElementById('alert-text').textContent = message;
