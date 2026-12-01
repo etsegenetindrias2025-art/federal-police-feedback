@@ -144,7 +144,7 @@
         .modal-close { background: #1f2937; border: none; color: #9ca3af; padding: 10px 20px; border-radius: 10px; cursor: pointer; font-weight: 600; width: 100%; margin-top: 10px; transition: 0.2s; }
         .modal-close:hover { background: #374151; color: white; }
 
-        .share-card { width: 540px; text-align: left; }
+        .share-card { width: 540px; text-align: left; max-height: 92vh; overflow-y: auto; }
         .share-card h3, .share-card > p { text-align: center; }
         .share-row { margin-bottom: 16px; }
         .share-row label { display: block; font-size: 13px; font-weight: 700; color: #e5e7eb; margin-bottom: 6px; }
@@ -163,6 +163,18 @@
         .chan-pill.setup { background: rgba(255,255,255,0.08); color: #9ca3af; }
         .share-help { background: #030712; border: 1px dashed #92400e; color: #fcd34d; border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.6; white-space: pre-wrap; margin-bottom: 8px; font-family: Consolas, monospace; }
         .share-help[hidden] { display: none; }
+        .setup-toggle { width: 100%; background: transparent; border: 1px dashed #334155; color: #9ca3af; border-radius: 10px; padding: 9px; font-size: 12px; font-weight: 600; cursor: pointer; margin-bottom: 10px; }
+        .setup-toggle:hover { border-color: #38bdf8; color: #e5e7eb; }
+        .setup-panel { background: #0b1220; border: 1px solid #1f2937; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+        .setup-panel[hidden] { display: none; }
+        .setup-block { margin-bottom: 14px; }
+        .setup-block:last-of-type { margin-bottom: 6px; }
+        .setup-title { font-size: 13px; font-weight: 700; color: #e5e7eb; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+        .setup-title a { font-size: 11px; font-weight: 600; color: #38bdf8; text-decoration: none; }
+        .setup-block input { width: 100%; background: #030712; border: 1px solid #334155; color: #fff; border-radius: 10px; padding: 9px 12px; font-size: 13px; outline: none; margin-bottom: 8px; }
+        .setup-block input:focus { border-color: #f59e0b; }
+        .setup-block .share-send { width: 100%; padding: 9px; }
+        .setup-note { font-size: 11px; color: #6b7280; margin-top: 8px; }
         .share-status { min-height: 22px; font-size: 13px; margin: 4px 0 6px; text-align: center; }
         .share-status.ok { color: #34d399; }
         .share-status.err { color: #f87171; }
@@ -548,6 +560,22 @@
                 </div>
             </div>
 
+            <button type="button" class="setup-toggle" id="setupToggle">⚙️ Set up automatic sending (the file is attached for you)</button>
+            <div class="setup-panel" id="setupPanel" hidden>
+                <div class="setup-block">
+                    <div class="setup-title"><span>✉️ Gmail</span><a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Get an App Password ↗</a></div>
+                    <input type="email" id="setupEmail" placeholder="Your Gmail address" autocomplete="off">
+                    <input type="password" id="setupEmailPass" placeholder="16-letter App Password" autocomplete="new-password">
+                    <button type="button" class="share-send email" id="saveEmailSetup">Save &amp; test Gmail</button>
+                </div>
+                <div class="setup-block">
+                    <div class="setup-title"><span>✈️ Telegram bot</span><a href="https://t.me/BotFather" target="_blank" rel="noopener">Open @BotFather ↗</a></div>
+                    <input type="text" id="setupTgToken" placeholder="Bot token, like 123456789:ABC..." autocomplete="off">
+                    <button type="button" class="share-send telegram" id="saveTelegramSetup">Save &amp; test Telegram</button>
+                </div>
+                <p class="setup-note">Saved only on this computer (in your .env file). Only the General Admin can change it.</p>
+            </div>
+
             <div id="shareStatus" class="share-status" role="status"></div>
             <button class="modal-close" onclick="closeShareModal()">Close</button>
         </div>
@@ -712,6 +740,53 @@
             } else {
                 setShareStatus('Type the person\'s @username (for example @etsein).', 'err');
             }
+        });
+
+
+        // ---- Set up automatic sending (saved + tested by the server) ----
+        document.getElementById('setupToggle').addEventListener('click', function () {
+            const panel = document.getElementById('setupPanel');
+            panel.hidden = !panel.hidden;
+        });
+
+        async function saveSetup(payload, button, onDone) {
+            const label = button.textContent;
+            button.disabled = true;
+            button.textContent = 'Testing…';
+            setShareStatus('Testing the connection…', 'info');
+            try {
+                const response = await fetch('/admin/share/setup', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.success) throw new Error(data.error || 'Could not save the settings.');
+                setShareStatus('✅ ' + data.message, 'ok');
+                if (onDone) onDone();
+                await loadShareStatus();
+            } catch (err) {
+                setShareStatus('❌ ' + err.message, 'err');
+            } finally {
+                button.disabled = false;
+                button.textContent = label;
+            }
+        }
+
+        document.getElementById('saveEmailSetup').addEventListener('click', function () {
+            saveSetup({
+                channel: 'email',
+                smtp_user: document.getElementById('setupEmail').value.trim(),
+                smtp_password: document.getElementById('setupEmailPass').value
+            }, this, function () { document.getElementById('setupEmailPass').value = ''; });
+        });
+
+        document.getElementById('saveTelegramSetup').addEventListener('click', function () {
+            saveSetup({
+                channel: 'telegram',
+                bot_token: document.getElementById('setupTgToken').value.trim()
+            }, this, function () { document.getElementById('setupTgToken').value = ''; });
         });
 
         // ---- WhatsApp: no server key needed ----

@@ -10,6 +10,13 @@ import hashlib
 import traceback
 from datetime import datetime, timedelta
 from openai import OpenAI
+# Load settings from the .env file next to this app.py (SMTP_*, TELEGRAM_*, ...)
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env'))
+except ImportError:
+    pass
+
 from config import Config
 from extensions import db
 
@@ -45,6 +52,12 @@ from reportlab.lib import colors
 import psycopg2
 import psycopg2.extras
 
+# Report sharing (email via SMTP, Telegram via Bot API)
+import smtplib
+import ssl
+from email.message import EmailMessage
+import httpx  # installed together with the openai package
+
 app = Flask(__name__)
 app.config.from_object(Config)
 
@@ -52,7 +65,7 @@ app.config.from_object(Config)
 secret_val = os.getenv('FLASK_SECRET_KEY') or app.config.get('SECRET_KEY') or 'federal_police_secret_key'
 app.config['SECRET_KEY'] = secret_val
 app.secret_key = secret_val
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "YOUR_OPENAI_API_KEY"))
+client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "YOUR_OPENAI_API_KEY"))  # pyright: ignore[reportGeneralTypeIssues]
 
 # ----------------------------------------------------
 # DATABASE_URL: reachable cloud DB when you have it, automatic local
@@ -324,8 +337,17 @@ def get_lang():
 
 def msg(key, lang=None):
     lang = lang or get_lang()
-    messages = MESSAGES.get(lang, MESSAGES[DEFAULT_LANG])
-    return str(messages.get(key) or key)
+    return MESSAGES.get(lang, MESSAGES[DEFAULT_LANG]).get(key, key)
+
+
+@app.before_request
+def force_localhost_for_webauthn():
+    """WebAuthn (fingerprint) refuses a raw IP address as its rpId, so
+    opening http://127.0.0.1:5000 always ends in 'Fingerprint scan
+    cancelled or failed'. Send local visitors to http://localhost:5000,
+    which the browser accepts as a secure origin."""
+    if request.method == 'GET' and request.host.split(':')[0] == '127.0.0.1':
+        return redirect(request.url.replace('//127.0.0.1', '//localhost', 1), code=302)
 
 
 @app.context_processor
@@ -520,7 +542,7 @@ class FingerprintRecord(db.Model):
     last_used = db.Column(db.DateTime, default=datetime.utcnow)
 
 
-class Service(db.Model):
+class Service(db.Model):  # pyright: ignore[reportGeneralTypeIssues]
     __tablename__ = 'services'
     id = db.Column(db.Integer, primary_key=True)
     service_key = db.Column(db.String(50), unique=True, nullable=False)
@@ -979,6 +1001,100 @@ def _has_submitted_today(credential_id):
     ).first() is not None
 
 
+# ----------------------------------------------------
+# ETHIOPIAN + GREGORIAN (EUROPEAN) CALENDAR DISPLAY
+#
+# Timestamps are stored in UTC. For display they are shifted to Ethiopian
+# local time (UTC+3), then shown in BOTH calendars:
+#     EC: ኅዳር 19, 2019 ዓ.ም
+#     GC: Nov 28, 2026
+#     05:47 AM (EAT)
+# ----------------------------------------------------
+ETHIOPIAN_MONTHS_AM = [
+    'መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ', 'ጥር', 'የካቲት',
+    'መጋቢት', 'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'
+]
+ETHIOPIAN_MONTHS_EN = [
+    'Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit',
+    'Megabit', 'Miazia', 'Ginbot', 'Sene', 'Hamle', 'Nehase', 'Pagume'
+]
+GREGORIAN_MONTHS_EN = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+]
+
+
+def gregorian_to_ethiopian(year, month, day):
+    """Convert a Gregorian date to (ethiopian_year, ethiopian_month, ethiopian_day)."""
+    a = (14 - month) // 12
+    y = year + 4800 - a
+    m = month + 12 * a - 3
+    jdn = day + (153 * m + 2) // 5 + 365 * y + y // 4 - y // 100 + y // 400 - 32045
+
+    eth_epoch = 1723856
+    r = (jdn - eth_epoch) % 1461
+    n = (r % 365) + 365 * (r // 1460)
+    eth_year = 4 * ((jdn - eth_epoch) // 1461) + r // 365 - r // 1460
+    eth_month = n // 30 + 1
+    eth_day = n % 30 + 1
+    return eth_year, eth_month, eth_day
+
+
+def _parse_db_datetime(value):
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None)
+    if isinstance(value, str) and value.strip():
+        raw = value.strip()
+        try:
+            return datetime.fromisoformat(raw.replace("Z", "+00:00")).replace(tzinfo=None)
+        except ValueError:
+            try:
+                return datetime.strptime(raw.split('.')[0], '%Y-%m-%d %H:%M:%S')
+            except ValueError:
+                return None
+    return None
+
+
+def _dual_date_parts(value, amharic_months=False):
+    dt = _parse_db_datetime(value)
+    if not dt:
+        return None
+    local = dt + EAT_OFFSET  # stored in UTC -> Ethiopian local time
+    ey, em, ed = gregorian_to_ethiopian(local.year, local.month, local.day)
+    months = ETHIOPIAN_MONTHS_AM if amharic_months else ETHIOPIAN_MONTHS_EN
+    eth = f"{months[em - 1]} {ed}, {ey} " + ("ዓ.ም" if amharic_months else "E.C.")
+    greg = f"{GREGORIAN_MONTHS_EN[local.month - 1]} {local.day:02d}, {local.year}"
+    clock = local.strftime('%I:%M %p') + " (EAT)"
+    return eth, greg, clock
+
+
+def format_dual_datetime_text(value, sep=" | "):
+    """Plain-text version for Excel / Word / PDF exports (English month
+    names, because the default PDF font has no Ethiopic glyphs)."""
+    parts = _dual_date_parts(value, amharic_months=False)
+    if not parts:
+        return str(value or '')
+    eth, greg, clock = parts
+    return f"EC: {eth}{sep}GC: {greg}{sep}{clock}"
+
+
+@app.template_filter('dual_datetime')
+def dual_datetime_filter(value):
+    """HTML cell: Ethiopian date, Gregorian date and time, stacked."""
+    from markupsafe import Markup, escape
+    parts = _dual_date_parts(value, amharic_months=True)
+    if not parts:
+        return Markup('')
+    eth, greg, clock = parts
+    return Markup(
+        '<div class="date-cell">'
+        f'<div class="date-eth"><span class="date-tag">EC</span>{escape(eth)}</div>'
+        f'<div class="date-greg"><span class="date-tag">GC</span>{escape(greg)}</div>'
+        f'<div class="date-time">{escape(clock)}</div>'
+        '</div>'
+    )
+
+
 def _read_uploaded_audio():
     """Pulls the recorded voice-feedback clip out of a multipart POST, if
     one was attached (FormData field 'audio'). Returns (bytes, filename,
@@ -1005,13 +1121,13 @@ def submit_unlisted():
     unlisted_text = (request.form.get('unlisted_request') or '').strip()
 
     if not unlisted_text:
-        flash(msg('unlisted_empty', lang), 'error')
+        flash(msg('unlisted_empty', lang) or '', 'error')
         return redirect(url_for('services', lang=lang))
 
     # Same one-per-person-per-day rule as the main feedback form.
     fingerprint_credential_id = session.get('fingerprint_credential_id')
     if not fingerprint_credential_id:
-        flash(msg('fp_required', lang), 'error')
+        flash(msg('fp_required', lang) or '', 'error')
         return redirect(url_for('fingerprint'))
 
     if _has_submitted_today(fingerprint_credential_id):
@@ -1026,13 +1142,13 @@ def submit_unlisted():
                 f"Blocked an unlisted-service submission for toxic/threatening content. "
                 f"Categories: {', '.join(flagged_categories)}. Text: {unlisted_text[:200]}"
             )
-            flash(msg('blocked_threat', lang), 'error')
+            flash(msg('blocked_threat', lang) or '', 'error')
         else:
             log_admin_action(
                 'SYSTEM_ALERT',
                 f"Blocked an unlisted-service submission for profane language: {unlisted_text[:200]}"
             )
-            flash(msg('blocked_profanity', lang), 'error')
+            flash(msg('blocked_profanity', lang) or '', 'error')
         return redirect(url_for('services', lang=lang))
 
     try:
@@ -1066,7 +1182,7 @@ def submit_unlisted():
     # This person's slot for today is used; the next citizen must scan.
     session.pop('fingerprint_credential_id', None)
 
-    flash(msg('unlisted_ok', lang), 'success')
+    flash(msg('unlisted_ok', lang) or '', 'success')
     return redirect(url_for('thank_you_page', lang=lang))
 
 
@@ -1137,6 +1253,7 @@ def get_filtered_feedbacks(admin_type, assigned_service, assigned_sub):
                         dt_rec = None
 
             if dt_rec:
+                dt_rec = dt_rec + EAT_OFFSET  # compare on the Ethiopian (UTC+3) calendar day
                 if date_from:
                     try:
                         df_dt = datetime.strptime(date_from, '%Y-%m-%d')
@@ -1249,7 +1366,7 @@ def generate_excel_report(records, base_url=""):
     ws.cell(row=2, column=1).font = meta_font
     ws.append([])
 
-    headers = ["ID", "Service", "Sub-Service", "Rating", "Comment", "Audio Feedback", "Submission Date"]
+    headers = ["ID", "Service", "Sub-Service", "Rating", "Comment", "Audio Feedback", "Submission Date (EC / GC)"]
     ws.append(headers)
 
     for col_num in range(1, len(headers) + 1):
@@ -1269,7 +1386,7 @@ def generate_excel_report(records, base_url=""):
             format_rating_for_report(rec.rating),
             rec.comment or "No comment provided.",
             audio_display,
-            str(rec.timestamp)
+            format_dual_datetime_text(rec.timestamp, sep="\n")
         ])
         for c_idx in range(1, len(headers) + 1):
             cell = ws.cell(row=r_idx, column=c_idx)
@@ -1296,14 +1413,20 @@ def generate_excel_report(records, base_url=""):
                 anchor_cell.hyperlink = Hyperlink(ref=anchor_cell.coordinate, target=url)
             else:
                 cell.font = data_font
-            if c_idx in [1, 4, 7]:
+            if c_idx == 7:
+                cell.alignment = Alignment(horizontal="center", vertical="top", wrap_text=True)
+            elif c_idx in [1, 4]:
                 cell.alignment = Alignment(horizontal="center")
 
     for col in ws.columns:
-        max_len = max(len(str(cell.value or '')) for cell in col)
+        # Longest single line (the date cell is 3 lines) decides the width.
+        max_len = max(
+            max((len(line) for line in str(cell.value or '').split('\n')), default=0)
+            for cell in col
+        )
         if col[0].column is not None:
             col_letter = get_column_letter(int(col[0].column))
-            ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
+            ws.column_dimensions[col_letter].width = min(max(max_len + 4, 12), 70)
 
     output = io.BytesIO()
     wb.save(output)
@@ -1388,7 +1511,7 @@ def generate_word_report(records, base_url=""):
         has_audio = bool(getattr(rec, 'audio_data', None))
 
         row_cells = table.add_row().cells
-        row_cells[0].text = f"#{rec.id}\n{str(rec.timestamp).split()[0]}"
+        row_cells[0].text = f"#{rec.id}\n{format_dual_datetime_text(rec.timestamp, sep=chr(10))}"
         row_cells[1].text = f"{rec.service_name}\n({rec.sub_service})"
         row_cells[2].text = format_rating_for_report(rec.rating)
         row_cells[3].text = rec.comment or "No comment."
@@ -1498,7 +1621,7 @@ def generate_pdf_report(records, base_url=""):
             Paragraph(format_rating_for_report(rec.rating), cell_style),
             Paragraph(rec.comment or "No comment provided.", cell_style),
             Paragraph(audio_cell_text, cell_style),
-            Paragraph(str(rec.timestamp), cell_style)
+            Paragraph(format_dual_datetime_text(rec.timestamp, sep="<br/>"), cell_style)
         ])
 
     col_widths = [50, 160, 90, 230, 100, 110]
@@ -2118,7 +2241,7 @@ def submit_feedback():
                 }), 403
 
             # Send the citizen back to the form so they can edit and resubmit.
-            flash(warning_message, 'error')
+            flash(warning_message or 'Your submission was blocked.', 'error')
             return redirect(request.referrer or url_for('feedback', lang=lang))
 
         new_fb = Feedback()
@@ -2188,17 +2311,7 @@ def admin_notifications():
         for fb in notifications:
             fb.is_read = True
 
-    service_map = {
-        "crime_investigation_complaints": "Crime Investigation & Complaints",
-        "education_training": "Education & Training",
-        "it_help_desk": "IT Help Desk",
-        "medical_services": "Medical Services",
-        "human_resources": "Human Resources",
-        "logistics_fleet": "Logistics & Fleet",
-        "general_support_admin": "General Support & Admin",
-        "police_clearance_records": "Police Clearance & Records",
-        "additional_request": "Unlisted Service Request"
-    }
+    service_map = get_service_map(include_additional=True)
 
     sub_service_map = get_sub_service_map()
 
@@ -2328,6 +2441,28 @@ def admin_dashboard():
         service_map[key]: count for key, count in service_counts.items() if count > 0
     }
 
+    # Which single service (if any) is being viewed? When there is one, the
+    # template prints its name once above the table and the second column
+    # lists only sub-service names.
+    service_filter_arg = (request.args.get('service_filter') or '').strip().lower()
+    folder_arg = (request.args.get('service') or '').strip().lower()
+    if admin_type in ('service', 'sub_service'):
+        selected_service_key = str(assigned_service).strip().lower()
+    elif service_filter_arg and service_filter_arg != 'all':
+        selected_service_key = service_filter_arg
+    elif folder_arg and folder_arg != 'all':
+        selected_service_key = folder_arg
+    else:
+        selected_service_key = ''
+
+    if selected_service_key in service_key_by_name:
+        selected_service_key = service_key_by_name[selected_service_key]
+
+    selected_service_name = (
+        service_map.get(selected_service_key, selected_service_key.replace('_', ' ').title())
+        if selected_service_key else ''
+    )
+
     ai_insights = build_ai_insights(scoped_records)
     unread_notifications_count = sum(1 for fb in scoped_records if not fb.is_read)
 
@@ -2342,6 +2477,8 @@ def admin_dashboard():
         service_map=service_map,
         sub_service_map=sub_service_map,
         current_filter=current_filter,
+        selected_service_key=selected_service_key,
+        selected_service_name=selected_service_name,
         search_query=search_query,
         total_feedbacks_count=total_feedbacks_count,
         service_counts=service_counts,
@@ -2505,6 +2642,12 @@ def admin_settings():
     )
 
 
+@app.route('/example-route')
+def example_route():
+    services = Service.query.all()
+    return render_template('services.html', services=services)
+
+
 @app.route('/admin/export/<format_type>')
 def export_feedbacks(format_type):
     logged_in_admin = session.get('admin_user')
@@ -2546,6 +2689,331 @@ def export_feedbacks(format_type):
         )
 
     return "Invalid export format requested.", 400
+
+
+# ----------------------------------------------------
+# SHARE REPORT BY EMAIL / TELEGRAM
+#
+# The browser only tells the server WHICH report (format + the same
+# filters that are in the dashboard URL) and WHO to send it to. The
+# server rebuilds the report itself, so nobody can use this route to
+# send arbitrary files.
+#
+# Settings go in your .env file:
+#   SMTP_HOST=smtp.gmail.com
+#   SMTP_PORT=587
+#   SMTP_USER=youraddress@gmail.com
+#   SMTP_PASSWORD=your-16-letter-app-password
+#   SMTP_FROM=youraddress@gmail.com        (optional)
+#   TELEGRAM_BOT_TOKEN=123456:ABC...       (from @BotFather)
+#   TELEGRAM_DEFAULT_CHAT_ID=123456789     (optional)
+# WhatsApp is handled in the browser (share menu / wa.me), no key needed.
+# ----------------------------------------------------
+REPORT_FORMATS = {
+    'excel': ('xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    'word': ('docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    'pdf': ('pdf', 'application/pdf'),
+}
+EMAIL_PATTERN = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+TELEGRAM_TARGET_PATTERN = re.compile(r'^(-?\d{5,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$')
+
+
+def build_report_file(format_type, records, base_url=""):
+    """Returns (bytes, filename, mimetype) for an excel / word / pdf report."""
+    extension, mimetype = REPORT_FORMATS[format_type]
+    if format_type == 'excel':
+        buffer = generate_excel_report(records, base_url)
+    elif format_type == 'word':
+        buffer = generate_word_report(records, base_url)
+    else:
+        buffer = generate_pdf_report(records, base_url)
+    filename = f"police_feedback_report_{datetime.now().strftime('%Y%m%d')}.{extension}"
+    return buffer.getvalue(), filename, mimetype
+
+
+def send_report_email(to_email, file_bytes, filename, mimetype, subject, body):
+    host = os.getenv('SMTP_HOST')
+    user = os.getenv('SMTP_USER')
+    password = os.getenv('SMTP_PASSWORD')
+    port = int(os.getenv('SMTP_PORT', '587'))
+    sender = os.getenv('SMTP_FROM') or user
+
+    if not (host and user and password):
+        raise RuntimeError(
+            "Email is not set up yet. Add SMTP_HOST, SMTP_USER and SMTP_PASSWORD to your .env file, then restart the app."
+        )
+
+    message = EmailMessage()
+    message['Subject'] = subject
+    message['From'] = sender
+    message['To'] = to_email
+    message.set_content(body)
+    maintype, subtype = mimetype.split('/', 1)
+    message.add_attachment(file_bytes, maintype=maintype, subtype=subtype, filename=filename)
+
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=30, context=ssl.create_default_context()) as server:
+            server.login(user, password)
+            server.send_message(message)
+    else:
+        with smtplib.SMTP(host, port, timeout=30) as server:
+            server.starttls(context=ssl.create_default_context())
+            server.login(user, password)
+            server.send_message(message)
+
+
+def _telegram_chats_file():
+    return os.path.join(TTS_CACHE_DIR, 'telegram_chats.json')
+
+
+def _load_telegram_chats():
+    try:
+        with open(_telegram_chats_file(), 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def telegram_lookup_chat(username):
+    """A bot can only message people who pressed Start on it, and needs their
+    numeric chat id. Telegram tells the bot that id (together with the
+    person's @username) when they press Start, so we read it from the bot's
+    recent updates and remember it. Returns the chat id or None."""
+    token = os.getenv('TELEGRAM_BOT_TOKEN')
+    wanted = username.lstrip('@').lower()
+    chats = _load_telegram_chats()
+
+    if token:
+        try:
+            result = httpx.get(
+                f"https://api.telegram.org/bot{token}/getUpdates",
+                params={'limit': 100}, timeout=20
+            ).json()
+            changed = False
+            for update in result.get('result', []):
+                for key in ('message', 'edited_message', 'my_chat_member'):
+                    chat = (update.get(key) or {}).get('chat') or {}
+                    if chat.get('type') == 'private' and chat.get('username'):
+                        name = chat['username'].lower()
+                        if chats.get(name) != chat['id']:
+                            chats[name] = chat['id']
+                            changed = True
+            if changed:
+                try:
+                    with open(_telegram_chats_file(), 'w', encoding='utf-8') as f:
+                        json.dump(chats, f)
+                except OSError:
+                    pass
+        except Exception as e:
+            print("TELEGRAM LOOKUP ERROR:", repr(e))
+
+    return chats.get(wanted)
+
+
+def send_report_telegram(chat_id, file_bytes, filename, mimetype, caption, display_name=None):
+    token = os.getenv('TELEGRAM_BOT_TOKEN')
+    if not token:
+        raise RuntimeError(
+            "Telegram is not set up yet. Add TELEGRAM_BOT_TOKEN (from @BotFather) to your .env file, then restart the app."
+        )
+
+    response = httpx.post(
+        f"https://api.telegram.org/bot{token}/sendDocument",
+        data={'chat_id': chat_id, 'caption': caption[:1000]},
+        files={'document': (filename, file_bytes, mimetype)},
+        timeout=60,
+    )
+    try:
+        result = response.json()
+    except ValueError:
+        raise RuntimeError("Telegram returned an unreadable answer.")
+
+    if not result.get('ok'):
+        description = result.get('description', 'Telegram refused the message.')
+        if 'chat not found' in description.lower():
+            who = display_name or str(chat_id)
+            description = (f"Telegram cannot find {who}. Ask them to open your bot and press Start, "
+                           "then try again (or use their numeric chat ID).")
+        raise RuntimeError(description)
+
+
+@app.route('/admin/share/status')
+def share_status():
+    """Tells the share window which channels are already set up in .env."""
+    logged_in_admin = session.get('admin_user')
+    if not logged_in_admin or logged_in_admin not in get_admin_credentials():
+        return jsonify({"email": False, "telegram": False}), 401
+    return jsonify({
+        "email": bool(os.getenv('SMTP_HOST') and os.getenv('SMTP_USER') and os.getenv('SMTP_PASSWORD')),
+        "telegram": bool(os.getenv('TELEGRAM_BOT_TOKEN')),
+    })
+
+
+ENV_FILE_PATH = os.path.join(BASE_DIR, '.env')
+TELEGRAM_TOKEN_PATTERN = re.compile(r'^\d{6,12}:[A-Za-z0-9_-]{30,}$')
+
+
+def _write_env_values(values):
+    """Adds or updates KEY=value lines in the .env file. Returns True when the
+    file could be written (it can't on a read-only host such as Vercel)."""
+    try:
+        try:
+            with open(ENV_FILE_PATH, 'r', encoding='utf-8') as f:
+                lines = f.read().splitlines()
+        except FileNotFoundError:
+            lines = []
+
+        remaining = dict(values)
+        for index, line in enumerate(lines):
+            match = re.match(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=', line)
+            if match and match.group(1) in remaining:
+                key = match.group(1)
+                lines[index] = f"{key}={remaining.pop(key)}"
+        for key, value in remaining.items():
+            lines.append(f"{key}={value}")
+
+        with open(ENV_FILE_PATH, 'w', encoding='utf-8', newline='\n') as f:
+            f.write('\n'.join(lines) + '\n')
+        return True
+    except OSError as e:
+        print("ENV WRITE ERROR:", repr(e))
+        return False
+
+
+@app.route('/admin/share/setup', methods=['POST'])
+def share_setup():
+    """Saves + tests the Gmail / Telegram settings from the share window,
+    so nothing has to be typed into the .env file by hand."""
+    logged_in_admin = session.get('admin_user')
+    admin_credentials = get_admin_credentials()
+    if not logged_in_admin or logged_in_admin not in admin_credentials:
+        return jsonify({"success": False, "error": "Please log in again."}), 401
+    if admin_credentials[logged_in_admin]['type'] != 'general':
+        return jsonify({"success": False, "error": "Only the General Admin can change these settings."}), 403
+
+    data = request.get_json(silent=True) or {}
+    channel = str(data.get('channel') or '')
+    values = {}
+
+    if channel == 'email':
+        user = str(data.get('smtp_user') or '').strip()
+        password = re.sub(r'\s+', '', str(data.get('smtp_password') or ''))  # Google shows it with spaces
+        if not EMAIL_PATTERN.match(user):
+            return jsonify({"success": False, "error": "Enter your Gmail address."}), 400
+        if not user.lower().endswith(('@gmail.com', '@googlemail.com')):
+            return jsonify({"success": False, "error": "This form supports Gmail addresses. For another provider add the SMTP_* lines to .env."}), 400
+        if len(password) < 12:
+            return jsonify({"success": False, "error": "Paste the 16-letter App Password (not your normal Gmail password)."}), 400
+
+        try:
+            with smtplib.SMTP('smtp.gmail.com', 587, timeout=20) as server:
+                server.starttls(context=ssl.create_default_context())
+                server.login(user, password)
+        except smtplib.SMTPAuthenticationError:
+            return jsonify({"success": False, "error": "Gmail refused this address / password. Turn on 2-Step Verification, create a new App Password and paste its 16 letters."}), 400
+        except (OSError, smtplib.SMTPException) as e:
+            print("SMTP TEST ERROR:", repr(e))
+            return jsonify({"success": False, "error": "Could not reach Gmail. Check the internet connection and try again."}), 502
+
+        values = {'SMTP_HOST': 'smtp.gmail.com', 'SMTP_PORT': '587', 'SMTP_USER': user, 'SMTP_PASSWORD': password}
+        success_message = "Gmail connected. Reports are now sent with the file attached."
+
+    elif channel == 'telegram':
+        token = str(data.get('bot_token') or '').strip()
+        if not TELEGRAM_TOKEN_PATTERN.match(token):
+            return jsonify({"success": False, "error": "That does not look like a bot token. It looks like 123456789:ABC... (copy it from @BotFather)."}), 400
+        try:
+            result = httpx.get(f"https://api.telegram.org/bot{token}/getMe", timeout=20).json()
+        except Exception as e:
+            print("TELEGRAM TEST ERROR:", repr(e))
+            return jsonify({"success": False, "error": "Could not reach Telegram. Check the internet connection and try again."}), 502
+        if not result.get('ok'):
+            return jsonify({"success": False, "error": "Telegram does not accept this token. Copy it again from @BotFather."}), 400
+
+        bot_username = (result.get('result') or {}).get('username', 'your_bot')
+        values = {'TELEGRAM_BOT_TOKEN': token}
+        success_message = (f"Bot @{bot_username} connected. Each receiver must open t.me/{bot_username} "
+                           "and press Start once, then type their @username in the Telegram box.")
+    else:
+        return jsonify({"success": False, "error": "Unknown setting."}), 400
+
+    for key, value in values.items():
+        os.environ[key] = value          # works immediately, no restart needed
+    if not _write_env_values(values):
+        success_message += " (The .env file could not be written, so this works only until the app restarts.)"
+
+    log_admin_action(logged_in_admin, f"Updated {channel} sharing settings.")
+    return jsonify({"success": True, "message": success_message})
+
+
+@app.route('/admin/share/<channel>', methods=['POST'])
+def share_report(channel):
+    logged_in_admin = session.get('admin_user')
+    admin_credentials = get_admin_credentials()
+    if not logged_in_admin or logged_in_admin not in admin_credentials:
+        return jsonify({"success": False, "error": "Please log in again."}), 401
+
+    if channel not in ('email', 'telegram'):
+        return jsonify({"success": False, "error": "Unknown sharing channel."}), 404
+
+    report_format = (request.args.get('report_format') or 'excel').lower()
+    if report_format not in REPORT_FORMATS:
+        return jsonify({"success": False, "error": "Unknown report format."}), 400
+
+    data = request.get_json(silent=True) or {}
+
+    # Validate the recipient before doing any heavy work.
+    if channel == 'email':
+        target = str(data.get('to') or '').strip()
+        if not EMAIL_PATTERN.match(target):
+            return jsonify({"success": False, "error": "Please enter a valid email address."}), 400
+    else:
+        target = str(data.get('chat_id') or '').strip() or os.getenv('TELEGRAM_DEFAULT_CHAT_ID', '').strip()
+        if not target:
+            return jsonify({"success": False, "error": "Enter a Telegram chat ID or @channel name."}), 400
+        if not TELEGRAM_TARGET_PATTERN.match(target):
+            return jsonify({
+                "success": False,
+                "error": "Use the numeric chat ID (e.g. 123456789) or a @channel name."
+            }), 400
+
+    # A personal @username is turned into the numeric chat id the bot learned
+    # when that person pressed Start. Channels (@channelname) are used as they are.
+    telegram_chat = target
+    if channel == 'telegram' and target.startswith('@'):
+        telegram_chat = telegram_lookup_chat(target) or target
+
+    admin_info = admin_credentials[logged_in_admin]
+    records = get_filtered_feedbacks(admin_info['type'], admin_info['service'], admin_info['sub_service'])
+    base_url = request.host_url.rstrip('/')
+
+    try:
+        file_bytes, filename, mimetype = build_report_file(report_format, records, base_url)
+        generated = format_dual_datetime_text(datetime.utcnow(), sep=" | ")
+        summary = (
+            f"Ethiopian Federal Police - Feedback Report\n"
+            f"Records: {len(records)}\n"
+            f"Generated: {generated}"
+        )
+
+        if channel == 'email':
+            send_report_email(
+                target, file_bytes, filename, mimetype,
+                subject="Ethiopian Federal Police - Feedback Report",
+                body=summary + "\n\nThe report is attached."
+            )
+        else:
+            send_report_telegram(telegram_chat, file_bytes, filename, mimetype, summary, display_name=target)
+
+    except RuntimeError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as e:
+        print(f"SHARE REPORT ERROR ({channel}):", repr(e))
+        traceback.print_exc()
+        return jsonify({"success": False, "error": "Sending failed. Check the settings in your .env file and the terminal for details."}), 502
+
+    log_admin_action(logged_in_admin, f"Sent {report_format.upper()} report via {channel} to {target}.")
+    return jsonify({"success": True, "message": f"Report sent via {channel.title()} to {target}."})
 
 
 @app.route('/admin/audio/<int:fb_id>')
