@@ -16,13 +16,26 @@
         .notif-card { background: #111827; border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 35px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
         h2 { font-size: 24px; color: #fff; margin-bottom: 10px; }
         p.subtitle { color: #9ca3af; font-size: 14px; margin-bottom: 30px; }
-        .notif-item { background: #1a2234; border: 1px solid rgba(255,255,255,0.05); padding: 16px 20px; border-radius: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .notif-item { background: #1a2234; border: 1px solid rgba(255,255,255,0.05); padding: 16px 20px; border-radius: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 15px; }
         .notif-text h4 { font-size: 15px; color: #fff; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .notif-text p { font-size: 13px; color: #9ca3af; margin-top: 4px; } 
-        .notif-time { font-size: 12px; color: #38bdf8; font-weight: 600; white-space: nowrap; margin-left: 15px; }
+        .notif-text p { font-size: 13px; color: #9ca3af; margin-top: 4px; word-break: break-word; }
+        .notif-time { margin-left: 15px; text-align: left; }
         .badge-service { background: rgba(56, 189, 248, 0.1); color: #38bdf8; padding: 2px 8px; border-radius: 6px; font-size: 11px; border: 1px solid rgba(56, 189, 248, 0.2); text-transform: capitalize; }
         .badge-subservice { background: rgba(16, 185, 129, 0.1); color: #34d399; padding: 2px 8px; border-radius: 6px; font-size: 11px; border: 1px solid rgba(16, 185, 129, 0.2); text-transform: capitalize; }
         .no-data { text-align: center; padding: 40px; color: #9ca3af; }
+
+        /* Dual calendar date cell (Ethiopian + Gregorian) */
+        .date-cell { line-height: 1.6; white-space: nowrap; }
+        .date-eth { color: #fbbf24; font-weight: 600; font-size: 13px; }
+        .date-greg { color: #d1d5db; font-size: 12px; }
+        .date-time { color: #38bdf8; font-size: 12px; font-weight: 600; }
+        .date-tag { display: inline-block; min-width: 26px; text-align: center; margin-right: 8px; padding: 0 5px; border-radius: 5px; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; background: rgba(255,255,255,0.08); color: #9ca3af; }
+        .date-eth .date-tag { background: rgba(245,158,11,0.18); color: #fbbf24; }
+
+        @media (max-width: 700px) {
+            .notif-item { flex-direction: column; align-items: flex-start; }
+            .notif-time { margin-left: 0; }
+        }
     </style>
 </head>
 <body>
@@ -41,23 +54,24 @@
         <div class="notif-card">
             <h2>System Notifications</h2>
             <p class="subtitle">Real-time logs and alerts regarding user feedback submissions for your department.</p>
-            
+
             <div id="notifications-list">
                 {% if notifications %}
                     {% for notif in notifications %}
+                    {% set s_key = notif.service_name | string | lower | trim %}
+                    {% set sub_key = (notif.sub_service or '') | string | lower | trim %}
                     <div class="notif-item">
                         <div class="notif-text">
                             <h4>
-                                New Feedback Received 
-                                {% set s_key = notif.service_name | string | lower | trim %}
+                                New Feedback Received
                                 <span class="badge-service">{{ service_map.get(s_key, notif.service_name) if service_map is defined else notif.service_name }}</span>
                                 {% if notif.sub_service %}
-                                <span class="badge-subservice">↳ {{ notif.sub_service }}</span>
+                                <span class="badge-subservice">↳ {{ sub_service_map.get(s_key, {}).get(sub_key, notif.sub_service) if sub_service_map is defined else notif.sub_service }}</span>
                                 {% endif %}
                             </h4>
                             <p>Rating: <b>{{ notif.rating }}</b> — "{{ notif.comment if notif.comment else 'No comment provided.' }}"</p>
                         </div>
-                        <span class="notif-time">{{ notif.timestamp }}</span>
+                        <div class="notif-time">{{ notif.timestamp | dual_datetime }}</div>
                     </div>
                     {% endfor %}
                 {% else %}

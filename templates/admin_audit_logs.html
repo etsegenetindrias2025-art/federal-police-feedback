@@ -26,9 +26,17 @@
     text-align:left; font-size:12px; color:#7fa8c9; text-transform:uppercase;
     letter-spacing:0.5px; padding:10px 12px; border-bottom:1px solid #1c2c3d;
   }
-  td { padding:12px; font-size:14px; border-bottom:1px solid #16232f; color:#dbe6ef; }
+  td { padding:12px; font-size:14px; border-bottom:1px solid #16232f; color:#dbe6ef; vertical-align:middle; }
   tr:hover td { background:#101d2b; }
   .empty-row td { text-align:center; color:#7fa8c9; padding:40px 0; }
+
+  /* Dual calendar date cell (Ethiopian + Gregorian) */
+  .date-cell { line-height:1.6; white-space:nowrap; }
+  .date-eth { color:#f2b544; font-weight:600; font-size:13px; }
+  .date-greg { color:#cfe4f7; font-size:13px; }
+  .date-time { color:#8ea3b8; font-size:12px; }
+  .date-tag { display:inline-block; min-width:26px; text-align:center; margin-right:8px; padding:0 5px; border-radius:5px; font-size:10px; font-weight:800; letter-spacing:0.5px; background:rgba(255,255,255,0.08); color:#8ea3b8; }
+  .date-eth .date-tag { background:rgba(242,181,68,0.18); color:#f2b544; }
 </style>
 </head>
 <body>
@@ -53,7 +61,7 @@
           <th>Log ID</th>
           <th>Admin User</th>
           <th>Action Description</th>
-          <th>Timestamp</th>
+          <th>Timestamp (EC / GC)</th>
         </tr>
       </thead>
       <tbody>
@@ -63,7 +71,7 @@
             <td>#{{ log.id }}</td>
             <td>{{ log.admin_user }}</td>
             <td>{{ log.action_description }}</td>
-            <td>{{ log.timestamp.strftime('%Y-%m-%d %H:%M:%S') if log.timestamp else '' }}</td>
+            <td>{{ log.timestamp | dual_datetime }}</td>
           </tr>
           {% endfor %}
         {% else %}
