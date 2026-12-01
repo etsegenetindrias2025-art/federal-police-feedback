@@ -175,7 +175,12 @@
         .setup-block input:focus { border-color: #f59e0b; }
         .setup-block .share-send { width: 100%; padding: 9px; }
         .setup-note { font-size: 11px; color: #6b7280; margin-top: 8px; }
-        .share-status { min-height: 22px; font-size: 13px; margin: 4px 0 6px; text-align: center; }
+        .share-status { font-size: 13px; line-height: 1.5; margin: 0 0 14px; text-align: center; border-radius: 10px; }
+        .share-status:not(:empty) { padding: 10px 12px; background: #0b1220; border: 1px solid #1f2937; }
+        .share-card { scrollbar-width: thin; scrollbar-color: #334155 #111827; }
+        .share-card::-webkit-scrollbar { width: 8px; }
+        .share-card::-webkit-scrollbar-thumb { background: #334155; border-radius: 8px; }
+        .share-card::-webkit-scrollbar-track { background: #111827; }
         .share-status.ok { color: #34d399; }
         .share-status.err { color: #f87171; }
         .share-status.info { color: #9ca3af; }
@@ -535,6 +540,7 @@
         <div class="modal-card share-card">
             <h3>📥 Report Generated Successfully!</h3>
             <p>Your file has been downloaded. You can also send it now:</p>
+            <div id="shareStatus" class="share-status" role="status"></div>
 
             <div class="share-row">
                 <label for="shareEmail">✉️ Email <small>(sent with the file attached)</small> <span class="chan-pill" id="pillEmail"></span></label>
@@ -576,7 +582,6 @@
                 <p class="setup-note">Saved only on this computer (in your .env file). Only the General Admin can change it.</p>
             </div>
 
-            <div id="shareStatus" class="share-status" role="status"></div>
             <button class="modal-close" onclick="closeShareModal()">Close</button>
         </div>
     </div>
@@ -622,6 +627,7 @@
             const el = document.getElementById('shareStatus');
             el.textContent = text || '';
             el.className = 'share-status' + (kind ? ' ' + kind : '');
+            if (text) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
 
         function closeShareModal() {
