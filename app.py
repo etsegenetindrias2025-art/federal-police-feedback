@@ -9,6 +9,7 @@ import json
 import hashlib
 import traceback
 from datetime import datetime, timedelta
+from xml.sax.saxutils import escape as xml_escape
 from openai import OpenAI
 # Load settings from the .env file next to this app.py (SMTP_*, TELEGRAM_*, ...)
 try:
@@ -21,17 +22,17 @@ from config import Config
 from extensions import db
 
 from sqlalchemy import inspect, text as sql_text
-from werkzeug.security import check_password_hash, generate_password_hash
+from sqlalchemy.orm import defer
 
-# Place this near the bottom in the original file; kept here so the
-# names exist before any route references them.
-from models import UnlistedServiceRequest, Feedback  # type: ignore
+# FIX: Feedback is defined in this file below. Importing it from models.py as
+# well defines the "feedbacks" table twice and crashes at startup
+# ("Table 'feedbacks' is already defined for this MetaData instance").
+from models import UnlistedServiceRequest  # type: ignore
 
 # Excel styling imports
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
-from openpyxl.cell.cell import MergedCell
 from openpyxl.worksheet.hyperlink import Hyperlink
 
 # Word document imports
@@ -48,6 +49,8 @@ from reportlab.lib.pagesizes import letter, landscape
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 
 import psycopg2
 import psycopg2.extras
@@ -72,7 +75,10 @@ client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "YOUR_OPENAI_API_KEY"))  # p
 # SQLite fallback when you don't.
 # ----------------------------------------------------
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-LOCAL_SQLITE_PATH = os.path.join(BASE_DIR, "local_dev.db")
+# On Vercel the project folder is read-only; /tmp is the only writable place.
+LOCAL_SQLITE_PATH = (
+    "/tmp/local_dev.db" if os.getenv("VERCEL") else os.path.join(BASE_DIR, "local_dev.db")
+)
 
 # Bulletproof TTS cache directory setup for Vercel read-only filesystem
 TTS_CACHE_DIR = os.path.join(BASE_DIR, "tts_cache")
@@ -83,18 +89,28 @@ except OSError:
     os.makedirs(TTS_CACHE_DIR, exist_ok=True)
 
 
-def _postgres_is_reachable(url, timeout=3):
-    try:
-        test_conn = psycopg2.connect(url, connect_timeout=timeout)
-        test_conn.close()
-        return True
-    except Exception as e:
-        print(f"[startup] Configured database is unreachable: {e}")
-        return False
+def _postgres_is_reachable(url, timeout=10, attempts=3):
+    """FIX: a Neon database that has auto-suspended needs a few seconds to wake
+    up. The old 3-second single try made the app silently fall back to SQLite,
+    so your data never reached Neon. Now: longer timeout + retries."""
+    for attempt in range(1, attempts + 1):
+        try:
+            test_conn = psycopg2.connect(url, connect_timeout=timeout)
+            test_conn.close()
+            return True
+        except Exception as e:
+            print(f"[startup] Database check {attempt}/{attempts} failed: {e}")
+            if attempt < attempts:
+                time.sleep(2)
+    return False
 
 
-# Single clean initialization
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{LOCAL_SQLITE_PATH}")
+# The pooled Neon URL is the right one for serverless hosts like Vercel.
+DATABASE_URL = (
+    os.getenv("DATABASE_URL_POOLED")
+    or os.getenv("DATABASE_URL")
+    or f"sqlite:///{LOCAL_SQLITE_PATH}"
+)
 
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
@@ -111,17 +127,20 @@ USING_SQLITE = DATABASE_URL.startswith("sqlite:")
 app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URL
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["SQLALCHEMY_ENGINE_OPTIONS"] = (
-    {} if USING_SQLITE else {"pool_pre_ping": True}
+    {} if USING_SQLITE else {"pool_pre_ping": True, "pool_recycle": 280}
 )
 
 db.init_app(app)
 
 # A failure here prints a clear explanation and lets the app boot anyway;
 # DB-dependent pages will show an error until the database is reachable.
+# FIX: this used to call db.create_all() BEFORE the models below were defined,
+# so it created nothing useful. It is now just a connection test; the tables
+# are created in init_db() once every model exists.
 DB_AVAILABLE = True
 with app.app_context():
     try:
-        db.create_all()
+        db.session.execute(sql_text("SELECT 1"))
     except Exception as e:
         DB_AVAILABLE = False
         print("=" * 70)
@@ -492,14 +511,15 @@ def normalize_rating(raw_rating):
     return number, emoji, label
 
 
-def format_rating_for_report(raw_rating):
+def format_rating_for_report(raw_rating, include_emoji=True):
     """'4/5 😊 (Satisfied)' when recognizable, otherwise the raw stored
-    value unchanged (so we never hide/lose data we can't parse)."""
+    value unchanged (so we never hide/lose data we can't parse).
+    include_emoji=False is used by the PDF (its fonts have no emoji)."""
     number, emoji, label = normalize_rating(raw_rating)
     if not label:
         return str(raw_rating)
     parts = [f"{number}/5"]
-    if emoji:
+    if emoji and include_emoji:
         parts.append(emoji)
     parts.append(f"({label})")
     return " ".join(parts)
@@ -510,6 +530,9 @@ def format_rating_for_report(raw_rating):
 # ----------------------------------------------------
 class Feedback(db.Model):
     __tablename__ = 'feedbacks'
+    # Safe even if models.py still has its own Feedback; the best fix is to
+    # delete the Feedback class from models.py so it exists only here.
+    __table_args__ = {'extend_existing': True}
     id = db.Column(db.Integer, primary_key=True)
     service_name = db.Column(db.String(100), nullable=False)
     sub_service = db.Column(db.String(100), nullable=True)
@@ -843,10 +866,12 @@ def init_db():
             old_hr.amharic_name = "ሰው ሃብት"
 
         # Keep historical feedback records consistent with the new main service.
-        old_hr_feedbacks = Feedback.query.filter_by(
-            service_name="other",
-            sub_service="hr"
-        ).all()
+        # (defer: don't pull every audio blob into memory just for this.)
+        old_hr_feedbacks = (
+            Feedback.query.options(defer(Feedback.audio_data))
+            .filter_by(service_name="other", sub_service="hr")
+            .all()
+        )
         for fb in old_hr_feedbacks:
             fb.service_name = "hr"
 
@@ -922,51 +947,69 @@ def get_sub_service_map(lang='en'):
         return sub_map
 
 
+# Default password for every admin account. Set ADMIN_DEFAULT_PASSWORD in
+# .env / Vercel to change it WITHOUT editing code. (The old code also
+# accepted "1234" for every account no matter what -- that backdoor is gone.)
+ADMIN_DEFAULT_PASSWORD = os.getenv('ADMIN_DEFAULT_PASSWORD', '1234')
+
+
+def _adm(kind, service, sub_service, title):
+    return {
+        "password": ADMIN_DEFAULT_PASSWORD,
+        "type": kind,
+        "service": service,
+        "sub_service": sub_service,
+        "title": title,
+    }
+
+
 def get_admin_credentials():
     return {
-        "admin gen": {"password": "1234", "type": "general", "service": "all", "sub_service": "all", "title": "General Admin Dashboard"},
-        "hardware_admin": {"password": "1234", "type": "service", "service": "hardware", "sub_service": "all", "title": "Hardware Admin"},
-        "reception_admin": {"password": "1234", "type": "sub_service", "service": "other", "sub_service": "reception", "title": "Sub Admin: Reception"},
-        "admin pol": {"password": "1234", "type": "service", "service": "police_clearance", "sub_service": "all", "title": "Police Clearance Admin"},
-        "admin com": {"password": "1234", "type": "service", "service": "complaint", "sub_service": "all", "title": "Complaint Admin"},
-        "admin hos": {"password": "1234", "type": "service", "service": "hospital", "sub_service": "all", "title": "Hospital Admin"},
-        "admin log": {"password": "1234", "type": "service", "service": "logistics", "sub_service": "all", "title": "Logistics Admin"},
-        "admin edu": {"password": "1234", "type": "service", "service": "education_training", "sub_service": "all", "title": "Education Admin"},
-        "admin hr": {"password": "1234", "type": "service", "service": "hr", "sub_service": "all", "title": "Human Resources Admin"},
-        "admin help": {"password": "1234", "type": "service", "service": "help_desk", "sub_service": "all", "title": "IT Help Desk Admin"},
-        "admin oth": {"password": "1234", "type": "service", "service": "other", "sub_service": "all", "title": "Other Admin"},
-        "admin new": {"password": "1234", "type": "sub_service", "service": "police_clearance", "sub_service": "new_clearance", "title": "Sub Admin: New Clearance"},
-        "admin ren": {"password": "1234", "type": "sub_service", "service": "police_clearance", "sub_service": "renewal", "title": "Sub Admin: Renewal"},
-        "admin cri": {"password": "1234", "type": "sub_service", "service": "police_clearance", "sub_service": "criminal_record", "title": "Sub Admin: Criminal Record"},
-        "admin fin": {"password": "1234", "type": "sub_service", "service": "police_clearance", "sub_service": "fingerprint", "title": "Sub Admin: Fingerprint"},
-        "admin doc": {"password": "1234", "type": "sub_service", "service": "police_clearance", "sub_service": "document_collection", "title": "Sub Admin: Document Collection"},
-        "admin pub": {"password": "1234", "type": "sub_service", "service": "complaint", "sub_service": "public_office", "title": "Sub Admin: Public Complaint"},
-        "admin onl": {"password": "1234", "type": "sub_service", "service": "complaint", "sub_service": "online_followup", "title": "Sub Admin: Online Follow-up"},
-        "admin inv": {"password": "1234", "type": "sub_service", "service": "complaint", "sub_service": "investigation", "title": "Sub Admin: Investigation"},
-        "admin res": {"password": "1234", "type": "sub_service", "service": "complaint", "sub_service": "resolution", "title": "Sub Admin: Resolution"},
-        "admin opd": {"password": "1234", "type": "sub_service", "service": "hospital", "sub_service": "opd", "title": "Sub Admin: OPD"},
-        "admin eme": {"password": "1234", "type": "sub_service", "service": "hospital", "sub_service": "emergency", "title": "Sub Admin: Emergency"},
-        "admin pha": {"password": "1234", "type": "sub_service", "service": "hospital", "sub_service": "pharmacy", "title": "Sub Admin: Pharmacy"},
-        "admin lab": {"password": "1234", "type": "sub_service", "service": "hospital", "sub_service": "laboratory", "title": "Sub Admin: Laboratory"},
-        "admin med": {"password": "1234", "type": "sub_service", "service": "hospital", "sub_service": "medical_exam", "title": "Sub Admin: Medical Examination"},
-        "admin veh": {"password": "1234", "type": "sub_service", "service": "logistics", "sub_service": "vehicle_mgmt", "title": "Sub Admin: Vehicle Management"},
-        "admin gar": {"password": "1234", "type": "sub_service", "service": "logistics", "sub_service": "garage", "title": "Sub Admin: Garage"},
-        "admin equ": {"password": "1234", "type": "sub_service", "service": "logistics", "sub_service": "equipment_dist", "title": "Sub Admin: Equipment Distribution"},
-        "admin pro": {"password": "1234", "type": "sub_service", "service": "logistics", "sub_service": "procurement", "title": "Sub Admin: Procurement"},
-        "admin stu": {"password": "1234", "type": "sub_service", "service": "education_training", "sub_service": "student_reg", "title": "Sub Admin: Student Registration"},
-        "admin tra": {"password": "1234", "type": "sub_service", "service": "education_training", "sub_service": "training", "title": "Sub Admin: Training"},
-        "admin cer": {"password": "1234", "type": "sub_service", "service": "education_training", "sub_service": "certificates", "title": "Sub Admin: Certificates"},
-        "admin exa": {"password": "1234", "type": "sub_service", "service": "education_training", "sub_service": "examination", "title": "Sub Admin: Examination"},
-        "admin aca": {"password": "1234", "type": "sub_service", "service": "education_training", "sub_service": "academic_records", "title": "Sub Admin: Academic Records"},
-        "admin rec": {"password": "1234", "type": "sub_service", "service": "other", "sub_service": "reception", "title": "Sub Admin: Reception"},
-        "admin ict": {"password": "1234", "type": "sub_service", "service": "other", "sub_service": "ict_support", "title": "Sub Admin: ICT Support"},
-        "admin fnn": {"password": "1234", "type": "sub_service", "service": "other", "sub_service": "finance", "title": "Sub Admin: Finance"},
-        "admin adm": {"password": "1234", "type": "sub_service", "service": "other", "sub_service": "admin", "title": "Sub Admin: Administration"},
-        "admin rec_hr": {"password": "1234", "type": "sub_service", "service": "hr", "sub_service": "recruitment", "title": "Sub Admin: Recruitment"},
-        "admin emp": {"password": "1234", "type": "sub_service", "service": "hr", "sub_service": "employee_records", "title": "Sub Admin: Employee Records"},
-        "admin pay": {"password": "1234", "type": "sub_service", "service": "hr", "sub_service": "payroll", "title": "Sub Admin: Payroll & Benefits"},
-        "admin lea": {"password": "1234", "type": "sub_service", "service": "hr", "sub_service": "leave", "title": "Sub Admin: Leave Management"},
-        "admin dev": {"password": "1234", "type": "sub_service", "service": "hr", "sub_service": "training_development", "title": "Sub Admin: Staff Development"}
+        "admin gen": _adm("general", "all", "all", "General Admin Dashboard"),
+        # FIX: "hardware" is a sub-service of help_desk, not a service, so this
+        # admin used to see an empty dashboard.
+        "hardware_admin": _adm("sub_service", "help_desk", "hardware", "Hardware Admin"),
+        "reception_admin": _adm("sub_service", "other", "reception", "Sub Admin: Reception"),
+        "admin pol": _adm("service", "police_clearance", "all", "Police Clearance Admin"),
+        "admin com": _adm("service", "complaint", "all", "Complaint Admin"),
+        "admin hos": _adm("service", "hospital", "all", "Hospital Admin"),
+        "admin log": _adm("service", "logistics", "all", "Logistics Admin"),
+        "admin edu": _adm("service", "education_training", "all", "Education Admin"),
+        "admin hr": _adm("service", "hr", "all", "Human Resources Admin"),
+        "admin help": _adm("service", "help_desk", "all", "IT Help Desk Admin"),
+        "admin oth": _adm("service", "other", "all", "Other Admin"),
+        "admin new": _adm("sub_service", "police_clearance", "new_clearance", "Sub Admin: New Clearance"),
+        "admin ren": _adm("sub_service", "police_clearance", "renewal", "Sub Admin: Renewal"),
+        "admin cri": _adm("sub_service", "police_clearance", "criminal_record", "Sub Admin: Criminal Record"),
+        "admin fin": _adm("sub_service", "police_clearance", "fingerprint", "Sub Admin: Fingerprint"),
+        "admin doc": _adm("sub_service", "police_clearance", "document_collection", "Sub Admin: Document Collection"),
+        "admin pub": _adm("sub_service", "complaint", "public_office", "Sub Admin: Public Complaint"),
+        "admin onl": _adm("sub_service", "complaint", "online_followup", "Sub Admin: Online Follow-up"),
+        "admin inv": _adm("sub_service", "complaint", "investigation", "Sub Admin: Investigation"),
+        "admin res": _adm("sub_service", "complaint", "resolution", "Sub Admin: Resolution"),
+        "admin opd": _adm("sub_service", "hospital", "opd", "Sub Admin: OPD"),
+        "admin eme": _adm("sub_service", "hospital", "emergency", "Sub Admin: Emergency"),
+        "admin pha": _adm("sub_service", "hospital", "pharmacy", "Sub Admin: Pharmacy"),
+        "admin lab": _adm("sub_service", "hospital", "laboratory", "Sub Admin: Laboratory"),
+        "admin med": _adm("sub_service", "hospital", "medical_exam", "Sub Admin: Medical Examination"),
+        "admin veh": _adm("sub_service", "logistics", "vehicle_mgmt", "Sub Admin: Vehicle Management"),
+        "admin gar": _adm("sub_service", "logistics", "garage", "Sub Admin: Garage"),
+        "admin equ": _adm("sub_service", "logistics", "equipment_dist", "Sub Admin: Equipment Distribution"),
+        "admin pro": _adm("sub_service", "logistics", "procurement", "Sub Admin: Procurement"),
+        "admin stu": _adm("sub_service", "education_training", "student_reg", "Sub Admin: Student Registration"),
+        "admin tra": _adm("sub_service", "education_training", "training", "Sub Admin: Training"),
+        "admin cer": _adm("sub_service", "education_training", "certificates", "Sub Admin: Certificates"),
+        "admin exa": _adm("sub_service", "education_training", "examination", "Sub Admin: Examination"),
+        "admin aca": _adm("sub_service", "education_training", "academic_records", "Sub Admin: Academic Records"),
+        "admin rec": _adm("sub_service", "other", "reception", "Sub Admin: Reception"),
+        "admin ict": _adm("sub_service", "other", "ict_support", "Sub Admin: ICT Support"),
+        "admin fnn": _adm("sub_service", "other", "finance", "Sub Admin: Finance"),
+        "admin adm": _adm("sub_service", "other", "admin", "Sub Admin: Administration"),
+        "admin rec_hr": _adm("sub_service", "hr", "recruitment", "Sub Admin: Recruitment"),
+        "admin emp": _adm("sub_service", "hr", "employee_records", "Sub Admin: Employee Records"),
+        "admin pay": _adm("sub_service", "hr", "payroll", "Sub Admin: Payroll & Benefits"),
+        "admin lea": _adm("sub_service", "hr", "leave", "Sub Admin: Leave Management"),
+        "admin dev": _adm("sub_service", "hr", "training_development", "Sub Admin: Staff Development"),
     }
 
 
@@ -981,10 +1024,15 @@ def get_admin_credentials():
 EAT_OFFSET = timedelta(hours=3)
 
 
+def _now_eat():
+    """Current time in Ethiopia (the server itself usually runs on UTC)."""
+    return datetime.utcnow() + EAT_OFFSET
+
+
 def _today_start_utc():
     """Start of the current Ethiopian day, expressed in UTC (the
     timezone feedback timestamps are stored in)."""
-    now_eat = datetime.utcnow() + EAT_OFFSET
+    now_eat = _now_eat()
     start_eat = now_eat.replace(hour=0, minute=0, second=0, microsecond=0)
     return start_eat - EAT_OFFSET
 
@@ -1166,8 +1214,8 @@ def submit_unlisted():
         audio_bytes, audio_filename, audio_mimetype = _read_uploaded_audio()
         if audio_bytes:
             new_feedback.audio_data = audio_bytes
-            new_feedback.audio_filename = audio_filename
-            new_feedback.audio_mimetype = audio_mimetype
+            new_feedback.audio_filename = (audio_filename or '')[:255]
+            new_feedback.audio_mimetype = (audio_mimetype or '')[:100]
             size_kb = round(len(audio_bytes) / 1024, 1)
             new_feedback.audio_status = f"Audio recorded ({size_kb} KB)"
 
@@ -1193,6 +1241,20 @@ def _resolve_service_key(fb, service_key_by_name):
     return service_key_by_name.get(db_s, db_s)
 
 
+def _admin_can_access_feedback(fb, admin_info):
+    """FIX: audio / mark-read / delete used to work on ANY feedback id for
+    ANY logged-in admin. Now a scoped admin can only touch their own scope."""
+    if admin_info['type'] == 'general':
+        return True
+    service_map = get_service_map(include_additional=True)
+    by_name = {str(n).strip().lower(): k for k, n in service_map.items()}
+    if _resolve_service_key(fb, by_name) != str(admin_info['service']).strip().lower():
+        return False
+    if admin_info['type'] == 'sub_service':
+        return str(fb.sub_service).strip().lower() == str(admin_info['sub_service']).strip().lower()
+    return True
+
+
 def get_filtered_feedbacks(admin_type, assigned_service, assigned_sub):
     """Returns Feedback rows scoped to this admin, then narrowed by
     whichever of the search/filter query params are present."""
@@ -1203,7 +1265,9 @@ def get_filtered_feedbacks(admin_type, assigned_service, assigned_sub):
     date_from = request.args.get('date_from', '')
     date_to = request.args.get('date_to', '')
 
-    all_rows = Feedback.query.all()
+    # FIX: defer the audio blob. Before, EVERY recording was downloaded from
+    # the database on every dashboard / export / notification-bell request.
+    all_rows = Feedback.query.options(defer(Feedback.audio_data)).all()
     filtered = []
 
     service_map_for_filter = get_service_map()
@@ -1241,16 +1305,7 @@ def get_filtered_feedbacks(admin_type, assigned_service, assigned_sub):
                 continue
 
         if date_from or date_to:
-            dt_rec = fb.timestamp
-
-            if isinstance(dt_rec, str):
-                try:
-                    dt_rec = datetime.fromisoformat(dt_rec.replace("Z", "+00:00"))
-                except ValueError:
-                    try:
-                        dt_rec = datetime.strptime(dt_rec.split('.')[0], '%Y-%m-%d %H:%M:%S')
-                    except ValueError:
-                        dt_rec = None
+            dt_rec = _parse_db_datetime(fb.timestamp)
 
             if dt_rec:
                 dt_rec = dt_rec + EAT_OFFSET  # compare on the Ethiopian (UTC+3) calendar day
@@ -1334,6 +1389,12 @@ def build_ai_insights(records):
     }
 
 
+def _has_audio(rec):
+    # audio_filename is always set together with audio_data, and reading it
+    # does not trigger a lazy-load of the (deferred) audio blob.
+    return bool(getattr(rec, 'audio_filename', None))
+
+
 # --- EXCEL REPORT (openpyxl) ---
 def generate_excel_report(records, base_url=""):
     wb = openpyxl.Workbook()
@@ -1362,7 +1423,7 @@ def generate_excel_report(records, base_url=""):
 
     ws.append(["Ethiopian Federal Police - Feedback Management Report"])
     ws.cell(row=1, column=1).font = title_font
-    ws.append([f"Generated on: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Total Records: {len(records)}"])
+    ws.append([f"Generated on: {_now_eat().strftime('%Y-%m-%d %H:%M')} (EAT) | Total Records: {len(records)}"])
     ws.cell(row=2, column=1).font = meta_font
     ws.append([])
 
@@ -1376,7 +1437,7 @@ def generate_excel_report(records, base_url=""):
         cell.alignment = Alignment(horizontal="center", vertical="center")
 
     for r_idx, rec in enumerate(records, start=5):
-        has_audio = bool(getattr(rec, 'audio_data', None))
+        has_audio = _has_audio(rec)
         audio_display = "▶ Play Recording" if has_audio else (rec.audio_status or "No audio recorded")
 
         ws.append([
@@ -1391,26 +1452,17 @@ def generate_excel_report(records, base_url=""):
         for c_idx in range(1, len(headers) + 1):
             cell = ws.cell(row=r_idx, column=c_idx)
             cell.border = border_thin
+
+            # FIX: a citizen comment starting with "=" would be saved as an
+            # Excel *formula* (spreadsheet injection). Force it to plain text.
+            if isinstance(cell.value, str) and cell.value[:1] in ('=', '+', '-', '@'):
+                cell.data_type = 's'
+
             if c_idx == 4:
                 cell.font = rating_font
             elif c_idx == 6 and has_audio and base_url:
                 cell.font = link_font
-                url = f"{base_url}/admin/audio/{rec.id}"
-                # Always assign the hyperlink to the top-left (anchor) cell of the
-                # (possibly merged) region; MergedCell proxies are read-only.
-                anchor_row: int | None = None
-                anchor_col: int | None = None
-                if isinstance(cell, MergedCell):
-                    for mrange in ws.merged_cells.ranges:
-                        min_col, min_row, max_col, max_row = mrange.bounds
-                        if min_row <= r_idx <= max_row and min_col <= c_idx <= max_col:
-                            anchor_row, anchor_col = min_row, min_col
-                            break
-                if anchor_row is None or anchor_col is None:
-                    anchor_row, anchor_col = r_idx, c_idx
-
-                anchor_cell = ws.cell(row=anchor_row, column=anchor_col)
-                anchor_cell.hyperlink = Hyperlink(ref=anchor_cell.coordinate, target=url)
+                cell.hyperlink = Hyperlink(ref=cell.coordinate, target=f"{base_url}/admin/audio/{rec.id}")
             else:
                 cell.font = data_font
             if c_idx == 7:
@@ -1461,6 +1513,15 @@ def _add_docx_hyperlink(paragraph, text, url):
     return hyperlink
 
 
+_XML_BAD_CHARS = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
+
+
+def _docx_safe(value):
+    """Word files are XML; control characters in a citizen comment would
+    make python-docx raise. Strip them."""
+    return _XML_BAD_CHARS.sub('', str(value if value is not None else ''))
+
+
 # --- WORD REPORT (python-docx) ---
 def generate_word_report(records, base_url=""):
     doc = docx.Document()
@@ -1479,7 +1540,7 @@ def generate_word_report(records, base_url=""):
 
     sub_p = doc.add_paragraph()
     sub_run = sub_p.add_run(
-        f"Feedback System Audit Report\nGenerated: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Records Found: {len(records)}"
+        f"Feedback System Audit Report\nGenerated: {_now_eat().strftime('%Y-%m-%d %H:%M')} (EAT) | Records Found: {len(records)}"
     )
     sub_run.font.size = Pt(10)
     sub_run.font.italic = True
@@ -1508,13 +1569,13 @@ def generate_word_report(records, base_url=""):
                 run.font.size = Pt(10)
 
     for rec in records:
-        has_audio = bool(getattr(rec, 'audio_data', None))
+        has_audio = _has_audio(rec)
 
         row_cells = table.add_row().cells
-        row_cells[0].text = f"#{rec.id}\n{format_dual_datetime_text(rec.timestamp, sep=chr(10))}"
-        row_cells[1].text = f"{rec.service_name}\n({rec.sub_service})"
-        row_cells[2].text = format_rating_for_report(rec.rating)
-        row_cells[3].text = rec.comment or "No comment."
+        row_cells[0].text = _docx_safe(f"#{rec.id}\n{format_dual_datetime_text(rec.timestamp, sep=chr(10))}")
+        row_cells[1].text = _docx_safe(f"{rec.service_name}\n({rec.sub_service})")
+        row_cells[2].text = _docx_safe(format_rating_for_report(rec.rating))
+        row_cells[3].text = _docx_safe(rec.comment or "No comment.")
 
         if has_audio and base_url:
             row_cells[4].text = ""
@@ -1524,7 +1585,7 @@ def generate_word_report(records, base_url=""):
                 f"{base_url}/admin/audio/{rec.id}"
             )
         else:
-            row_cells[4].text = rec.audio_status or "None"
+            row_cells[4].text = _docx_safe(rec.audio_status or "None")
 
         for i, cell in enumerate(row_cells):
             cell.width = col_widths[i]
@@ -1542,6 +1603,36 @@ def generate_word_report(records, base_url=""):
 
 
 # --- PDF REPORT (ReportLab) ---
+# ReportLab's built-in Helvetica has NO Amharic glyphs, so Amharic comments
+# used to come out as black boxes. Drop an Ethiopic font file here to fix it:
+#     static/fonts/NotoSansEthiopic-Regular.ttf   (free, from Google Fonts)
+# Latin text keeps using Helvetica; only the Ethiopic runs switch fonts.
+ETHIOPIC_FONT_PATH = os.path.join(BASE_DIR, 'static', 'fonts', 'NotoSansEthiopic-Regular.ttf')
+ETHIOPIC_FONT_NAME = 'EthiopicFont'
+ETHIOPIC_FONT_READY = False
+if os.path.exists(ETHIOPIC_FONT_PATH):
+    try:
+        pdfmetrics.registerFont(TTFont(ETHIOPIC_FONT_NAME, ETHIOPIC_FONT_PATH))
+        ETHIOPIC_FONT_READY = True
+    except Exception as e:
+        print("[startup] Could not load the Ethiopic PDF font:", e)
+
+_ETHIOPIC_RUN = re.compile(r'([\u1200-\u139F\u2D80-\u2DDF\uAB00-\uAB2F]+)')
+_EMOJI_CHARS = re.compile('[\U00010000-\U0010FFFF\u2600-\u27BF\uFE0F]')
+
+
+def pdf_text(value):
+    """Escape user text for ReportLab Paragraph (a stray '<' or '&' in a
+    comment used to crash the whole PDF export), drop emoji the PDF font
+    cannot draw, and route Amharic through the Ethiopic font if available."""
+    text = _EMOJI_CHARS.sub('', str(value if value is not None else ''))
+    text = _XML_BAD_CHARS.sub('', text)
+    text = xml_escape(text)
+    if ETHIOPIC_FONT_READY:
+        text = _ETHIOPIC_RUN.sub(rf'<font name="{ETHIOPIC_FONT_NAME}">\1</font>', text)
+    return text.replace('\n', '<br/>')
+
+
 def generate_pdf_report(records, base_url=""):
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -1589,7 +1680,7 @@ def generate_pdf_report(records, base_url=""):
 
     elements.append(Paragraph("Ethiopian Federal Police - Feedback Management Report", title_style))
     elements.append(Paragraph(
-        f"Export Date: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Total Filtered Records: {len(records)}",
+        f"Export Date: {_now_eat().strftime('%Y-%m-%d %H:%M')} (EAT) | Total Filtered Records: {len(records)}",
         subtitle_style
     ))
     elements.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor('#1B2A4A'), spaceAfter=15))
@@ -1604,22 +1695,21 @@ def generate_pdf_report(records, base_url=""):
     ]]
 
     for rec in records:
-        has_audio = bool(getattr(rec, 'audio_data', None))
+        has_audio = _has_audio(rec)
         if has_audio and base_url:
             audio_cell_text = (
-                f'<link href="{base_url}/admin/audio/{rec.id}" color="blue">'
+                f'<link href="{xml_escape(base_url)}/admin/audio/{rec.id}" color="blue">'
                 f'<u>Play Recording</u></link>'
             )
         else:
-            audio_cell_text = rec.audio_status or "No audio"
+            audio_cell_text = pdf_text(rec.audio_status or "No audio")
 
         table_data.append([
             Paragraph(f"#{rec.id}", cell_style),
-            Paragraph(f"<b>{rec.service_name}</b><br/>{rec.sub_service}", cell_style),
-            # reportlab's default Helvetica has no color-emoji glyphs, so the
-            # number/label text is what actually carries the rating here.
-            Paragraph(format_rating_for_report(rec.rating), cell_style),
-            Paragraph(rec.comment or "No comment provided.", cell_style),
+            Paragraph(f"<b>{pdf_text(rec.service_name)}</b><br/>{pdf_text(rec.sub_service)}", cell_style),
+            # Helvetica has no emoji glyphs, so the PDF uses number + label only.
+            Paragraph(pdf_text(format_rating_for_report(rec.rating, include_emoji=False)), cell_style),
+            Paragraph(pdf_text(rec.comment or "No comment provided."), cell_style),
             Paragraph(audio_cell_text, cell_style),
             Paragraph(format_dual_datetime_text(rec.timestamp, sep="<br/>"), cell_style)
         ])
@@ -1649,6 +1739,12 @@ def generate_pdf_report(records, base_url=""):
 @app.route('/transcribe', methods=['POST'])
 def transcribe_audio():
     """Endpoint to handle speech-to-text conversion using OpenAI Whisper API."""
+    # FIX: this used to be open to the whole internet (anyone could spend
+    # your OpenAI credit). Only a citizen who scanned a fingerprint, or a
+    # logged-in admin, may use it.
+    if not session.get('fingerprint_credential_id') and not session.get('admin_user'):
+        return jsonify({'success': False, 'error': 'Please scan your fingerprint first.'}), 403
+
     if 'audio' not in request.files:
         return jsonify({'error': 'No audio file provided'}), 400
 
@@ -1847,6 +1943,11 @@ def get_departments():
 #      -> POST /api/fingerprint/register       (new person)
 # Either path sets session['fingerprint_credential_id'], which the
 # submit routes use to enforce one submission per fingerprint per day.
+#
+# NOTE: this checks the challenge and the "user verified" flag but does not
+# verify the WebAuthn signature (that needs the credential's public key to be
+# stored at registration, e.g. with the `webauthn` package). Fine for a demo
+# kiosk; add signature verification before relying on it for real security.
 # ----------------------------------------------------
 @app.route('/api/fingerprint/challenge')
 def fingerprint_challenge():
@@ -1920,6 +2021,7 @@ def authenticate_fingerprint():
             "limitMessage": msg('daily_limit', lang)
         }), 200
     except Exception as e:
+        db.session.rollback()
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
@@ -1958,7 +2060,7 @@ def register_fingerprint():
             return jsonify({"status": "error", "message": "This fingerprint is already registered"}), 409
 
         record = FingerprintRecord()
-        record.credential_id = credential_id
+        record.credential_id = str(credential_id)[:255]
         record.user_id = 'KIOSK_WALKUP'
         record.fingerprint_data = 'webauthn_platform_verified'
         record.status = 'Verified'
@@ -1968,7 +2070,7 @@ def register_fingerprint():
         db.session.commit()
 
         session.pop('fp_challenge', None)
-        session['fingerprint_credential_id'] = credential_id
+        session['fingerprint_credential_id'] = record.credential_id
 
         return jsonify({
             "status": "success",
@@ -1976,6 +2078,7 @@ def register_fingerprint():
             "alreadySubmittedToday": False
         }), 200
     except Exception as e:
+        db.session.rollback()
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
@@ -2101,7 +2204,11 @@ def text_to_speech():
 @app.route('/api/tts/warm', methods=['POST'])
 def warm_tts_cache():
     """Optional: pre-generate audio for a batch of guide phrases.
-    Body: {"phrases": [{"text": "...", "lang": "am"}, ...]}."""
+    Body: {"phrases": [{"text": "...", "lang": "am"}, ...]}.
+    FIX: admin-only now (it used to let anyone bulk-generate paid audio)."""
+    if not session.get('admin_user'):
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+
     data = request.get_json() or {}
     phrases = data.get('phrases', [])
     generated, failed = [], []
@@ -2166,7 +2273,6 @@ def submit_feedback():
                 lang = body_lang
                 session['lang'] = lang
 
-            source = data
             raw_service = data.get('service') or data.get('category') or data.get('service_name', '')
             unlisted_service_text = (
                 data.get('unlisted_service') or
@@ -2245,11 +2351,14 @@ def submit_feedback():
             return redirect(request.referrer or url_for('feedback', lang=lang))
 
         new_fb = Feedback()
-        new_fb.service_name = str(url_service)
-        new_fb.sub_service = str(sub_service)
-        new_fb.rating = str(rating)
+        # FIX: PostgreSQL (Neon) rejects text longer than the column size,
+        # unlike SQLite. A long "unlisted service" text used to crash the
+        # submit with "value too long for type character varying(100)".
+        new_fb.service_name = str(url_service)[:100]
+        new_fb.sub_service = str(sub_service)[:100]
+        new_fb.rating = str(rating)[:50]
         new_fb.comment = str(comment)
-        new_fb.audio_status = str(audio_status)
+        new_fb.audio_status = str(audio_status)[:100]
         new_fb.is_read = False
         new_fb.fingerprint_credential_id = fingerprint_credential_id
         # Always server time: the client's clock must not be able to move a
@@ -2259,8 +2368,8 @@ def submit_feedback():
         audio_bytes, audio_filename, audio_mimetype = _read_uploaded_audio()
         if audio_bytes:
             new_fb.audio_data = audio_bytes
-            new_fb.audio_filename = audio_filename
-            new_fb.audio_mimetype = audio_mimetype
+            new_fb.audio_filename = (audio_filename or '')[:255]
+            new_fb.audio_mimetype = (audio_mimetype or '')[:100]
             size_kb = round(len(audio_bytes) / 1024, 1)
             new_fb.audio_status = f"Audio recorded ({size_kb} KB)"
 
@@ -2376,8 +2485,17 @@ def admin_login():
     admin_credentials = get_admin_credentials()
     if request.method == 'POST':
         username = request.form.get('username')
-        password = request.form.get('password')
-        if username in admin_credentials and password and (admin_credentials[username]['password'] == password or password == "1234"):
+        password = request.form.get('password') or ''
+        # FIX: removed the `or password == "1234"` backdoor and compare in
+        # constant time.
+        if (
+            username in admin_credentials
+            and password
+            and secrets.compare_digest(
+                str(admin_credentials[username]['password']).encode('utf-8'),
+                password.encode('utf-8')
+            )
+        ):
             session['admin_user'] = username
             log_admin_action(username, "Logged into the admin panel.")
             return redirect(url_for('admin_dashboard'))
@@ -2512,8 +2630,8 @@ def manage_unlisted_services():
                 existing_service = Service.query.filter_by(service_key=service_key).first()
                 if not existing_service and service_key not in HIDDEN_CATEGORY_KEYS:
                     new_service = Service()
-                    new_service.service_key = service_key
-                    new_service.service_name = official_service_name
+                    new_service.service_key = service_key[:50]
+                    new_service.service_name = official_service_name[:100]
                     db.session.add(new_service)
 
             db.session.commit()
@@ -2573,9 +2691,10 @@ def admin_settings():
             message = "System preferences updated successfully."
 
         elif action == 'password':
-            current_password = request.form.get('current_password')
-            new_password = request.form.get('new_password')
-            message = "Password updated successfully."
+            # FIX: this used to say "Password updated successfully" while
+            # changing nothing. Passwords come from ADMIN_DEFAULT_PASSWORD.
+            error = ("Changing passwords here is not supported yet. Set "
+                     "ADMIN_DEFAULT_PASSWORD in your environment settings instead.")
 
         elif action == 'add_service' and is_general:
             service_key = request.form.get('service_key', '').strip().lower().replace(' ', '_')
@@ -2586,8 +2705,8 @@ def admin_settings():
                 existing = Service.query.filter_by(service_key=service_key).first()
                 if not existing:
                     new_service = Service()
-                    new_service.service_key = service_key
-                    new_service.service_name = service_name
+                    new_service.service_key = service_key[:50]
+                    new_service.service_name = service_name[:100]
                     db.session.add(new_service)
                     db.session.commit()
                     log_admin_action(session.get('admin_user'), f"Added new service: {service_key}")
@@ -2602,7 +2721,7 @@ def admin_settings():
             new_service_name = request.form.get('new_service_name', '').strip()
             service_to_update = Service.query.filter_by(service_key=service_key).first()
             if service_to_update and new_service_name:
-                service_to_update.service_name = new_service_name
+                service_to_update.service_name = new_service_name[:100]
                 db.session.commit()
                 log_admin_action(session.get('admin_user'), f"Updated service: {service_key}")
                 message = "Service updated successfully."
@@ -2662,6 +2781,7 @@ def export_feedbacks(format_type):
     # Absolute base URL so the "Play Recording" links embedded in
     # Excel/Word/PDF work when the file is opened later.
     base_url = request.host_url.rstrip('/')
+    stamp = _now_eat().strftime('%Y%m%d')
 
     if format_type == 'excel':
         file_io = generate_excel_report(records, base_url)
@@ -2669,7 +2789,7 @@ def export_feedbacks(format_type):
             file_io,
             mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             as_attachment=True,
-            download_name=f"police_feedback_report_{datetime.now().strftime('%Y%m%d')}.xlsx"
+            download_name=f"police_feedback_report_{stamp}.xlsx"
         )
     elif format_type == 'word':
         file_io = generate_word_report(records, base_url)
@@ -2677,7 +2797,7 @@ def export_feedbacks(format_type):
             file_io,
             mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             as_attachment=True,
-            download_name=f"police_feedback_report_{datetime.now().strftime('%Y%m%d')}.docx"
+            download_name=f"police_feedback_report_{stamp}.docx"
         )
     elif format_type == 'pdf':
         file_io = generate_pdf_report(records, base_url)
@@ -2685,7 +2805,7 @@ def export_feedbacks(format_type):
             file_io,
             mimetype='application/pdf',
             as_attachment=True,
-            download_name=f"police_feedback_report_{datetime.now().strftime('%Y%m%d')}.pdf"
+            download_name=f"police_feedback_report_{stamp}.pdf"
         )
 
     return "Invalid export format requested.", 400
@@ -2727,7 +2847,7 @@ def build_report_file(format_type, records, base_url=""):
         buffer = generate_word_report(records, base_url)
     else:
         buffer = generate_pdf_report(records, base_url)
-    filename = f"police_feedback_report_{datetime.now().strftime('%Y%m%d')}.{extension}"
+    filename = f"police_feedback_report_{_now_eat().strftime('%Y%m%d')}.{extension}"
     return buffer.getvalue(), filename, mimetype
 
 
@@ -2842,7 +2962,7 @@ def share_status():
     """Tells the share window which channels are already set up in .env."""
     logged_in_admin = session.get('admin_user')
     if not logged_in_admin or logged_in_admin not in get_admin_credentials():
-        return jsonify({"email": False, "telegram": False}), 401
+        return jsonify({"unread_count": 0}), 401
     return jsonify({
         "email": bool(os.getenv('SMTP_HOST') and os.getenv('SMTP_USER') and os.getenv('SMTP_PASSWORD')),
         "telegram": bool(os.getenv('TELEGRAM_BOT_TOKEN')),
@@ -3027,8 +3147,10 @@ def admin_play_audio(fb_id):
     fb = db.session.get(Feedback, fb_id)
     if not fb or not fb.audio_data:
         return "No audio recording found for this feedback.", 404
+    if not _admin_can_access_feedback(fb, admin_credentials[logged_in_admin]):
+        return "You do not have access to this recording.", 403
 
-    filename = fb.audio_filename or f"feedback_{fb_id}_audio.webm"
+    filename = (fb.audio_filename or f"feedback_{fb_id}_audio.webm").replace('"', '')
     return Response(
         fb.audio_data,
         mimetype=fb.audio_mimetype or 'audio/webm',
@@ -3045,6 +3167,8 @@ def mark_feedback_read(fb_id):
 
     fb = db.session.get(Feedback, fb_id)
     if fb:
+        if not _admin_can_access_feedback(fb, admin_credentials[logged_in_admin]):
+            return jsonify({"status": "error", "message": "Forbidden"}), 403
         fb.is_read = True
         db.session.commit()
         return jsonify({"status": "success"})
@@ -3060,6 +3184,8 @@ def delete_feedback(fb_id):
 
     fb = db.session.get(Feedback, fb_id)
     if fb:
+        if not _admin_can_access_feedback(fb, admin_credentials[logged_in_admin]):
+            return "You do not have permission to delete this record.", 403
         db.session.delete(fb)
         db.session.commit()
         log_admin_action(logged_in_admin, f"Deleted feedback record #{fb_id}.")
@@ -3073,7 +3199,7 @@ def health_check():
 
 
 if __name__ == '__main__':
-    print("[startup] PostgreSQL database configured via DATABASE_URL")
+    print(f"[startup] Using {'local SQLite' if USING_SQLITE else 'PostgreSQL (Neon)'} database")
     app.run(
         debug=os.getenv('FLASK_DEBUG', '0') == '1',
         host='0.0.0.0',
