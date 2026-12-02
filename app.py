@@ -9,7 +9,7 @@ import json
 import hashlib
 import traceback
 from datetime import datetime
-from openai import OpenAI
+from openai import OpenAI as OpenAIClient
 from config import Config
 from extensions import db
 
@@ -42,28 +42,29 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 
-import psycopg2
-import psycopg2.extras
+try:
+    import psycopg2
+    import psycopg2.extras
+except ImportError:  # keep the app bootable even if the driver is missing
+    psycopg2 = None
 
 app = Flask(__name__)
 app.config.from_object(Config)
-
-# Presentation mode: lets the fingerprint pad be simulated on a PC with no sensor.
-# Keep it OFF (unset or "0") for real use.
-FINGERPRINT_DEMO_MODE = os.getenv('FINGERPRINT_DEMO_MODE', '0') == '1'
 
 # Ensure Flask's session configuration catches the secret key securely
 secret_val = os.getenv('FLASK_SECRET_KEY') or app.config.get('SECRET_KEY') or 'federal_police_secret_key'
 app.config['SECRET_KEY'] = secret_val
 app.secret_key = secret_val
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "YOUR_OPENAI_API_KEY"))
+client = OpenAIClient(api_key=os.getenv("OPENAI_API_KEY", "YOUR_OPENAI_API_KEY"))
 
 # ----------------------------------------------------
 # DATABASE_URL: reachable cloud DB when you have it, automatic local
 # SQLite fallback when you don't.
 # ----------------------------------------------------
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-LOCAL_SQLITE_PATH = os.path.join(BASE_DIR, "local_dev.db")
+IS_VERCEL = bool(os.getenv("VERCEL"))
+# Vercel's filesystem is read-only except /tmp
+LOCAL_SQLITE_PATH = "/tmp/local_dev.db" if IS_VERCEL else os.path.join(BASE_DIR, "local_dev.db")
 
 # Bulletproof TTS cache directory setup for Vercel read-only filesystem
 TTS_CACHE_DIR = os.path.join(BASE_DIR, "tts_cache")
@@ -75,6 +76,9 @@ except OSError:
 
 
 def _postgres_is_reachable(url, timeout=3):
+    if psycopg2 is None:
+        print("[startup] psycopg2 is not installed")
+        return False
     try:
         test_conn = psycopg2.connect(url, connect_timeout=timeout)
         test_conn.close()
@@ -85,12 +89,22 @@ def _postgres_is_reachable(url, timeout=3):
 
 
 # Single clean initialization
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{LOCAL_SQLITE_PATH}")
+# On Vercel prefer the pooled (serverless-friendly) connection string if given
+DATABASE_URL = (
+    (os.getenv("DATABASE_URL_POOLED") if IS_VERCEL else None)
+    or os.getenv("DATABASE_URL", f"sqlite:///{LOCAL_SQLITE_PATH}")
+)
 
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+# Normalise whatever scheme was pasted into the env var (postgres://,
+# postgresql+psycopg://, postgresql+psycopg2://, ...) to plain postgresql://.
+# Plain postgresql:// is what psycopg2.connect() needs; for SQLAlchemy we add
+# the "+psycopg2" driver name below so it never tries to import "psycopg" (v3).
+import re as _re
+DATABASE_URL = _re.sub(r"^postgres(?:ql)?(?:\+\w+)?://", "postgresql://", DATABASE_URL.strip().strip('"').strip("'"), count=1)
 
-if DATABASE_URL.startswith("postgresql") and not _postgres_is_reachable(DATABASE_URL):
+# Only fall back to SQLite locally -- on Vercel a silent fallback would hide
+# the real problem and lose data, so we keep the Postgres URL there.
+if (not IS_VERCEL) and DATABASE_URL.startswith("postgresql") and not _postgres_is_reachable(DATABASE_URL):
     print("[startup] Falling back to a local SQLite database for this run:")
     print(f"[startup]   {LOCAL_SQLITE_PATH}")
     print("[startup] (Your .env DATABASE_URL is untouched -- once that Postgres")
@@ -99,10 +113,13 @@ if DATABASE_URL.startswith("postgresql") and not _postgres_is_reachable(DATABASE
 
 USING_SQLITE = DATABASE_URL.startswith("sqlite:")
 
-app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URL
+app.config["SQLALCHEMY_DATABASE_URI"] = (
+    DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
+    if DATABASE_URL.startswith("postgresql://") else DATABASE_URL
+)
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["SQLALCHEMY_ENGINE_OPTIONS"] = (
-    {} if USING_SQLITE else {"pool_pre_ping": True}
+    {} if USING_SQLITE else {"pool_pre_ping": True, "pool_recycle": 300}
 )
 
 db.init_app(app)
@@ -146,6 +163,8 @@ def get_db_connection():
             "get_db_connection() only works against Postgres. You're currently "
             "running on the local SQLite fallback (no DATABASE_URL set)."
         )
+    if psycopg2 is None:
+        raise RuntimeError("psycopg2 is not installed")
     conn = psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor)
     return conn
 
@@ -836,7 +855,7 @@ def submit_unlisted():
             flash(
                 "⚠️ Your message was automatically blocked because it appears to contain "
                 "threatening, violent, or hateful language. This submission has not been saved. / "
-                "⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስላለው ራስ-ሰር ታግዷል፤ አልተላከም።",
+                "⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስለሌለው ራስ-ሰር ታግዷል፤ አልተላከም።",
                 'error'
             )
         else:
@@ -1338,6 +1357,7 @@ def generate_pdf_report(records, base_url=""):
     buffer.seek(0)
     return buffer
 
+
 @app.route('/transcribe', methods=['POST'])
 def transcribe_audio():
     """Endpoint to handle speech-to-text conversion using OpenAI Whisper API."""
@@ -1383,7 +1403,7 @@ def service_worker():
 # ----------------------------------------------------
 @app.route('/')
 def fingerprint():
-    return render_template('fingerprint.html', demo_mode=FINGERPRINT_DEMO_MODE)
+    return render_template('fingerprint.html')
 
 
 @app.route('/welcome')
@@ -1476,7 +1496,7 @@ def get_departments():
                 "icon": "fa-headset"
             },
             "other": {
-                "title": {"en": "General Support & Admin", "am": "አጠቃላይ ድጋፍ እና አስተዳደር"},
+                "title": {"en": "General Support & Admin", "am": "አጠቃላይ ድጋፍ እና አስተዳ�ደር"},
                 "description": {"en": "Reception, ICT support, finance, and administration", "am": "እንግዳ መቀበያ፣ ፋይናንስ እና አስተዳደር"},
                 "icon": "fa-building-shield"
             }
@@ -1691,19 +1711,6 @@ def register_fingerprint():
         }), 200
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
-
-
-@app.route('/api/fingerprint/demo', methods=['POST'])
-def demo_fingerprint():
-    """Simulated fingerprint scan for presentations. Only works when FINGERPRINT_DEMO_MODE=1."""
-    if not FINGERPRINT_DEMO_MODE:
-        return jsonify({"status": "error", "message": "Demo mode is off."}), 403
-
-    # A fresh fake identity each time, so every demo scan counts as a new person
-    # and the "one feedback per fingerprint per day" rule never blocks the demo.
-    session.pop('fp_challenge', None)
-    session['fingerprint_credential_id'] = 'DEMO_' + secrets.token_hex(8)
-    return jsonify({"status": "success", "alreadySubmittedToday": False}), 200
 
 
 # ----------------------------------------------------
@@ -1996,7 +2003,7 @@ def submit_feedback():
                 warning_message = (
                     "⚠️ Your message was automatically blocked because it appears to contain "
                     "threatening, violent, or hateful language. This submission has not been saved. / "
-                    "⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስላለው ራስ-ሰር ታግዷል፤ አልተላከም።"
+                    "⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስለሌለው ራስ-ሰር ታግዷል፤ አልተላከም።"
                 )
             else:
                 log_admin_action(
@@ -2004,7 +2011,7 @@ def submit_feedback():
                     f"Blocked a feedback submission for profane language: {comment[:200]}"
                 )
                 warning_message = (
-                    "ያልተገባ ቃል ተገኝቷል። እባክዎን በትህትና አስተያየትዎን ያስቀምጡ። / "
+                    "ያልተገባ ቃል ተገኝቷል። እባክዎን በትህትና ያስቀምጡ። / "
                     "Inappropriate language detected. Please keep your feedback respectful."
                 )
 
