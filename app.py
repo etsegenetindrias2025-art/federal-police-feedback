@@ -1790,6 +1790,8 @@ def service_worker():
 # ----------------------------------------------------
 # PUBLIC ROUTES
 # ----------------------------------------------------
+FINGERPRINT_DEMO_MODE = os.getenv('FINGERPRINT_DEMO_MODE', '0') == '1'
+
 @app.route('/')
 def fingerprint():
     # A new citizen always starts in Amharic ("ATM style"); they can
@@ -1797,7 +1799,16 @@ def fingerprint():
     if 'lang' not in request.args:
         session.pop('lang', None)
     lang = get_lang()
-    return render_template('fingerprint.html', lang=lang)
+    return render_template('fingerprint.html', lang=lang, demo_mode=FINGERPRINT_DEMO_MODE)
+
+
+@app.route('/api/fingerprint/demo', methods=['POST'])
+def fingerprint_demo():
+    # Presentation mode only: skips the real fingerprint check.
+    if not FINGERPRINT_DEMO_MODE:
+        return jsonify({"status": "error", "message": "Demo mode is off."}), 403
+    session['fingerprint_credential_id'] = 'DEMO-' + secrets.token_hex(8)
+    return jsonify({"status": "success"})
 
 
 @app.route('/welcome')
