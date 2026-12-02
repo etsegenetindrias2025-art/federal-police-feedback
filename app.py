@@ -352,10 +352,10 @@ UI_TEXT = {
 MESSAGES = {
     'am': {
         'fp_required': 'እባክዎ አስተያየት ከማስገባትዎ በፊት የጣት አሻራዎን ያስገቡ።',
-        'daily_limit': 'ዛሬ በዚህ የጣት አሻራ አስተያየት አስገብተዋል፤ እባክዎ ነገ ይሞክሩ።',
+        'daily_limit': 'ዛሬ በዚህ የጣት አሻራ አስገብተዋል፤ እባክዎ ነገ ይሞክሩ።',
         'unlisted_empty': 'እባክዎ ከማስገባትዎ በፊት የሚፈልጉትን አገልግሎት ወይም አስተያየት ይግለጹ።',
         'unlisted_ok': 'ጥያቄዎ በተሳካ ሁኔታ ተልኳል!',
-        'blocked_threat': '⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስላለው ራስ-ሰር ታግዷል፤ አልተላከም።',
+        'blocked_threat': '⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስለለው ራስ-ሰር ታግዷል፤ አልተላከም።',
         'blocked_profanity': 'ያልተገባ ቃል ተገኝቷል። እባክዎን በትህትና አስተያየትዎን ያስቀምጡ።',
         'success_title': 'እናመሰግናለን! 😊',
         'success_msg': 'መልእክቱ ተልኳል አገልግሎቱን ስለተጠቀሙ እናመሰግናለን!!!',
@@ -1809,6 +1809,22 @@ def fingerprint_demo():
         return jsonify({"status": "error", "message": "Demo mode is off."}), 403
     session['fingerprint_credential_id'] = 'DEMO-' + secrets.token_hex(8)
     return jsonify({"status": "success"})
+@app.route('/services')
+def services():
+    lang = request.args.get('lang') or get_lang()
+    session['lang'] = lang
+    try:
+        service_map = get_service_map(lang)
+    except TypeError:
+        try:
+            service_map = get_service_map()
+        except Exception:
+            traceback.print_exc()
+            service_map = {}
+    except Exception:
+        traceback.print_exc()
+        service_map = {}
+    return render_template('services.html', lang=lang, service_map=service_map)
 
 
 @app.route('/welcome')
@@ -1816,16 +1832,6 @@ def fingerprint_demo():
 def welcome_page():
     lang = get_lang()
     return render_template('welcome.html', lang=lang)
-
-
-@app.route('/services')
-def services():
-    lang = get_lang()
-    # Localized category list. 'additional_request' is never included --
-    # the "Did you not find the service you need?" box at the bottom of
-    # the page is the only place unlisted requests are entered.
-    service_map = get_service_map(lang)
-    return render_template('services.html', lang=lang, service_map=service_map)
 
 
 @app.route('/feedback')
@@ -2751,12 +2757,6 @@ def admin_settings():
         message=message,
         error=error
     )
-
-
-@app.route('/example-route')
-def example_route():
-    services = Service.query.all()
-    return render_template('services.html', services=services)
 
 
 @app.route('/admin/export/<format_type>')
