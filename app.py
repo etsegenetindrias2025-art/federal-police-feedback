@@ -21,6 +21,8 @@ from config import Config
 from extensions import db
 
 from sqlalchemy import inspect, text as sql_text
+from sqlalchemy.pool import NullPool
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from werkzeug.security import check_password_hash, generate_password_hash
 
 # Place this near the bottom in the original file; kept here so the
@@ -58,13 +60,46 @@ import ssl
 from email.message import EmailMessage
 import httpx  # installed together with the openai package
 
+# True when running on Vercel (serverless: read-only disk, HTTPS, no memory between requests)
+ON_VERCEL = bool(os.getenv('VERCEL'))
+
+
+def _clean_env(value):
+    """Removes spaces and the quotes that often get copied together with a
+    value from .env into the Vercel dashboard (DATABASE_URL="postgresql://...")."""
+    value = (value or '').strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        value = value[1:-1].strip()
+    return value
+
+
 app = Flask(__name__)
 app.config.from_object(Config)
 
-# Ensure Flask's session configuration catches the secret key securely
-secret_val = os.getenv('FLASK_SECRET_KEY') or app.config.get('SECRET_KEY') or 'federal_police_secret_key'
+if ON_VERCEL:
+    # Vercel sits behind a proxy: trust its headers so the app knows it is on
+    # https://<your-domain> (needed for secure cookies and the fingerprint rpId).
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)  # type: ignore[method-assign]
+
+# ---- Session cookie + secret key ---------------------------------------
+# The session (fingerprint verified, chosen language, admin login) lives in a
+# signed cookie, so every serverless instance must use the SAME secret key.
+# Set SECRET_KEY in the Vercel dashboard (Settings -> Environment Variables).
+secret_val = _clean_env(os.getenv('FLASK_SECRET_KEY')) or _clean_env(os.getenv('SECRET_KEY'))
+if not secret_val:
+    secret_val = app.config.get('SECRET_KEY') or 'federal_police_secret_key'
+    if ON_VERCEL:
+        print("[security] WARNING: SECRET_KEY is not set in Vercel. Using the default key from the "
+              "source code, which anyone who can read the code could use to forge a session. "
+              "Add a long random SECRET_KEY in the Vercel settings.")
 app.config['SECRET_KEY'] = secret_val
 app.secret_key = secret_val
+app.config.update(
+    SESSION_COOKIE_SECURE=ON_VERCEL,      # https only on Vercel, plain http still works on localhost
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+)
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "YOUR_OPENAI_API_KEY"))  # pyright: ignore[reportGeneralTypeIssues]
 
 # ----------------------------------------------------
@@ -72,7 +107,8 @@ client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "YOUR_OPENAI_API_KEY"))  # p
 # SQLite fallback when you don't.
 # ----------------------------------------------------
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-LOCAL_SQLITE_PATH = os.path.join(BASE_DIR, "local_dev.db")
+# Vercel's project folder is read-only; only /tmp can be written to.
+LOCAL_SQLITE_PATH = os.path.join("/tmp" if ON_VERCEL else BASE_DIR, "local_dev.db")
 
 # Bulletproof TTS cache directory setup for Vercel read-only filesystem
 TTS_CACHE_DIR = os.path.join(BASE_DIR, "tts_cache")
@@ -83,7 +119,7 @@ except OSError:
     os.makedirs(TTS_CACHE_DIR, exist_ok=True)
 
 
-def _postgres_is_reachable(url, timeout=3):
+def _postgres_is_reachable(url, timeout=10):
     try:
         test_conn = psycopg2.connect(url, connect_timeout=timeout)
         test_conn.close()
@@ -93,13 +129,31 @@ def _postgres_is_reachable(url, timeout=3):
         return False
 
 
-# Single clean initialization
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{LOCAL_SQLITE_PATH}")
+def _normalize_database_url(url):
+    """Cleans a DATABASE_URL: removes pasted quotes, fixes postgres://, and
+    drops channel_binding (not needed, and it makes older drivers fail)."""
+    url = _clean_env(url)
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql"):
+        parts = urlsplit(url)
+        query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                 if k.lower() != 'channel_binding']
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+    return url
 
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
-if DATABASE_URL.startswith("postgresql") and not _postgres_is_reachable(DATABASE_URL):
+# On Vercel prefer Neon's pooled address (made for serverless); locally use the direct one.
+_raw_database_url = (os.getenv("DATABASE_URL_POOLED") if ON_VERCEL else None) or os.getenv("DATABASE_URL")
+DATABASE_URL = _normalize_database_url(_raw_database_url) or f"sqlite:///{LOCAL_SQLITE_PATH}"
+
+if ON_VERCEL and DATABASE_URL.startswith("sqlite"):
+    print("[startup] WARNING: DATABASE_URL is not set in Vercel, so a temporary SQLite database "
+          "is used. Data will NOT be kept between requests. Add DATABASE_URL in the Vercel settings.")
+
+# Offline fallback to SQLite is only for development on your own computer.
+# On Vercel it would be read-only and different on every instance, so never do it there.
+if DATABASE_URL.startswith("postgresql") and not ON_VERCEL and not _postgres_is_reachable(DATABASE_URL):
     print("[startup] Falling back to a local SQLite database for this run:")
     print(f"[startup]   {LOCAL_SQLITE_PATH}")
     print("[startup] (Your .env DATABASE_URL is untouched -- once that Postgres")
@@ -110,32 +164,41 @@ USING_SQLITE = DATABASE_URL.startswith("sqlite:")
 
 app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URL
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = (
-    {} if USING_SQLITE else {"pool_pre_ping": True}
-)
+
+if USING_SQLITE:
+    _engine_options = {}
+else:
+    # connect_timeout is generous because Neon needs a few seconds to wake up
+    # after it has been idle. NullPool = one fresh connection per request,
+    # which is what serverless functions need.
+    _engine_options = {"pool_pre_ping": True, "connect_args": {"connect_timeout": 15}}
+    if ON_VERCEL:
+        _engine_options["poolclass"] = NullPool
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = _engine_options
 
 db.init_app(app)
 
 # A failure here prints a clear explanation and lets the app boot anyway;
 # DB-dependent pages will show an error until the database is reachable.
 DB_AVAILABLE = True
-with app.app_context():
-    try:
-        db.create_all()
-    except Exception as e:
-        DB_AVAILABLE = False
-        print("=" * 70)
-        print("[startup] WARNING: could not reach the database on startup.")
-        print(f"[startup] {e}")
-        if not USING_SQLITE:
-            print("[startup] You're pointed at a cloud database (DATABASE_URL is")
-            print("[startup] set). This almost always means your machine has no")
-            print("[startup] internet connection right now, or the DB host is down.")
-            print("[startup] To develop fully offline, unset DATABASE_URL and the")
-            print("[startup] app will fall back to a local SQLite file instead.")
-        print("[startup] The app will still start, but pages that read or write")
-        print("[startup] feedback data will error until the database is reachable.")
-        print("=" * 70)
+if not ON_VERCEL:
+    with app.app_context():
+        try:
+            db.create_all()
+        except Exception as e:
+            DB_AVAILABLE = False
+            print("=" * 70)
+            print("[startup] WARNING: could not reach the database on startup.")
+            print(f"[startup] {e}")
+            if not USING_SQLITE:
+                print("[startup] You're pointed at a cloud database (DATABASE_URL is")
+                print("[startup] set). This almost always means your machine has no")
+                print("[startup] internet connection right now, or the DB host is down.")
+                print("[startup] To develop fully offline, unset DATABASE_URL and the")
+                print("[startup] app will fall back to a local SQLite file instead.")
+            print("[startup] The app will still start, but pages that read or write")
+            print("[startup] feedback data will error until the database is reachable.")
+            print("=" * 70)
 
 
 def get_db_connection():
@@ -853,7 +916,30 @@ def init_db():
         db.session.commit()
 
 
-if DB_AVAILABLE:
+_DB_READY = False
+_NO_DB_ENDPOINTS = {'static', 'fingerprint', 'welcome_page', 'health_check', 'service_worker'}
+
+
+@app.before_request
+def prepare_database_once():
+    """Vercel starts a fresh process often. Preparing the tables at import time
+    made every cold start slow (and failed when Neon was still waking up), so
+    there it happens on the first request that really needs the database, and
+    is retried on the next request if it failed."""
+    global _DB_READY
+    if not ON_VERCEL or _DB_READY or request.endpoint in _NO_DB_ENDPOINTS or request.endpoint is None:
+        return None
+    try:
+        init_db()
+        _DB_READY = True
+    except Exception as e:
+        print("[startup] Database preparation failed, will retry on the next request:", repr(e))
+    return None
+
+
+if ON_VERCEL:
+    print("[startup] Running on Vercel: database tables are prepared on the first request that needs them.")
+elif DB_AVAILABLE:
     try:
         init_db()
         print("[startup] Successfully initialized database tables "
@@ -3070,6 +3156,28 @@ def delete_feedback(fb_id):
 @app.route('/health')
 def health_check():
     return "OK", 200
+
+
+@app.route('/health/check')
+def health_check_detail():
+    """Open https://<your-site>/health/check to test the two things that break
+    on Vercel. Reload the page: session_visits must go 1, 2, 3 ... (if it stays
+    at 1 the session cookie is not being kept). database must say "ok"."""
+    info = {"vercel": ON_VERCEL, "database": "unknown", "dialect": None}
+    try:
+        db.session.execute(sql_text("SELECT 1"))
+        info["database"] = "ok"
+    except Exception as e:
+        db.session.rollback()
+        info["database"] = "error"
+        info["error"] = type(e).__name__
+    try:
+        info["dialect"] = db.engine.dialect.name
+    except Exception:
+        pass
+    session['health_visits'] = int(session.get('health_visits', 0)) + 1
+    info["session_visits"] = session['health_visits']
+    return jsonify(info)
 
 
 if __name__ == '__main__':

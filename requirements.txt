@@ -11,4 +11,5 @@ reportlab
 Flask-SQLAlchemy
 sqlalchemy
 openai
+httpx
 python-dotenv

@@ -1,0 +1,13 @@
+# secrets and local data: never upload these to GitHub
+.env
+.env.*
+*.db
+instance/
+tts_cache/
+
+# python / editor
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vscode/
