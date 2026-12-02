@@ -8,12 +8,21 @@ import secrets
 import json
 import hashlib
 import traceback
-from datetime import datetime
-from openai import OpenAI as OpenAIClient
+from datetime import datetime, timedelta
+from openai import OpenAI
+# Load settings from the .env file next to this app.py (SMTP_*, TELEGRAM_*, ...)
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env'))
+except ImportError:
+    pass
+
 from config import Config
 from extensions import db
 
 from sqlalchemy import inspect, text as sql_text
+from sqlalchemy.pool import NullPool
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from werkzeug.security import check_password_hash, generate_password_hash
 
 # Place this near the bottom in the original file; kept here so the
@@ -42,29 +51,80 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 
-try:
-    import psycopg2
-    import psycopg2.extras
-except ImportError:  # keep the app bootable even if the driver is missing
-    psycopg2 = None
+import psycopg2
+import psycopg2.extras
+
+# Report sharing (email via SMTP, Telegram via Bot API)
+import smtplib
+import ssl
+from email.message import EmailMessage
+import httpx  # installed together with the openai package
+
+# True when running on Vercel (serverless: read-only disk, HTTPS, no memory between requests)
+ON_VERCEL = bool(os.getenv('VERCEL'))
+
+FINGERPRINT_DEMO_MODE = os.getenv('FINGERPRINT_DEMO_MODE', '0') == '1'
 
 app = Flask(__name__)
 app.config.from_object(Config)
 
-# Ensure Flask's session configuration catches the secret key securely
-secret_val = os.getenv('FLASK_SECRET_KEY') or app.config.get('SECRET_KEY') or 'federal_police_secret_key'
+@app.route('/')
+def fingerprint_home():
+    return render_template('fingerprint.html', demo_mode=FINGERPRINT_DEMO_MODE)
+
+@app.route('/api/fingerprint/demo', methods=['POST'])
+def fingerprint_demo():
+    if not FINGERPRINT_DEMO_MODE:
+        return jsonify({"status": "error", "message": "Demo mode is off."}), 403
+    session['fingerprint_credential_id'] = 'DEMO-' + secrets.token_hex(8)
+    return jsonify({"status": "success"})
+
+
+def _clean_env(value):
+    """Removes spaces and the quotes that often get copied together with a
+    value from .env into the Vercel dashboard (DATABASE_URL="postgresql://...")."""
+    value = (value or '').strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        value = value[1:-1].strip()
+    return value
+
+
+app = Flask(__name__)
+app.config.from_object(Config)
+
+if ON_VERCEL:
+    # Vercel sits behind a proxy: trust its headers so the app knows it is on
+    # https://<your-domain> (needed for secure cookies and the fingerprint rpId).
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)  # type: ignore[method-assign]
+
+# ---- Session cookie + secret key ---------------------------------------
+# The session (fingerprint verified, chosen language, admin login) lives in a
+# signed cookie, so every serverless instance must use the SAME secret key.
+# Set SECRET_KEY in the Vercel dashboard (Settings -> Environment Variables).
+secret_val = _clean_env(os.getenv('FLASK_SECRET_KEY')) or _clean_env(os.getenv('SECRET_KEY'))
+if not secret_val:
+    secret_val = app.config.get('SECRET_KEY') or 'federal_police_secret_key'
+    if ON_VERCEL:
+        print("[security] WARNING: SECRET_KEY is not set in Vercel. Using the default key from the "
+              "source code, which anyone who can read the code could use to forge a session. "
+              "Add a long random SECRET_KEY in the Vercel settings.")
 app.config['SECRET_KEY'] = secret_val
 app.secret_key = secret_val
-client = OpenAIClient(api_key=os.getenv("OPENAI_API_KEY", "YOUR_OPENAI_API_KEY"))
+app.config.update(
+    SESSION_COOKIE_SECURE=ON_VERCEL,      # https only on Vercel, plain http still works on localhost
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+)
+client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "YOUR_OPENAI_API_KEY"))  # pyright: ignore[reportGeneralTypeIssues]
 
 # ----------------------------------------------------
 # DATABASE_URL: reachable cloud DB when you have it, automatic local
 # SQLite fallback when you don't.
 # ----------------------------------------------------
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-IS_VERCEL = bool(os.getenv("VERCEL"))
-# Vercel's filesystem is read-only except /tmp
-LOCAL_SQLITE_PATH = "/tmp/local_dev.db" if IS_VERCEL else os.path.join(BASE_DIR, "local_dev.db")
+# Vercel's project folder is read-only; only /tmp can be written to.
+LOCAL_SQLITE_PATH = os.path.join("/tmp" if ON_VERCEL else BASE_DIR, "local_dev.db")
 
 # Bulletproof TTS cache directory setup for Vercel read-only filesystem
 TTS_CACHE_DIR = os.path.join(BASE_DIR, "tts_cache")
@@ -75,10 +135,7 @@ except OSError:
     os.makedirs(TTS_CACHE_DIR, exist_ok=True)
 
 
-def _postgres_is_reachable(url, timeout=3):
-    if psycopg2 is None:
-        print("[startup] psycopg2 is not installed")
-        return False
+def _postgres_is_reachable(url, timeout=10):
     try:
         test_conn = psycopg2.connect(url, connect_timeout=timeout)
         test_conn.close()
@@ -88,23 +145,31 @@ def _postgres_is_reachable(url, timeout=3):
         return False
 
 
-# Single clean initialization
-# On Vercel prefer the pooled (serverless-friendly) connection string if given
-DATABASE_URL = (
-    (os.getenv("DATABASE_URL_POOLED") if IS_VERCEL else None)
-    or os.getenv("DATABASE_URL", f"sqlite:///{LOCAL_SQLITE_PATH}")
-)
+def _normalize_database_url(url):
+    """Cleans a DATABASE_URL: removes pasted quotes, fixes postgres://, and
+    drops channel_binding (not needed, and it makes older drivers fail)."""
+    url = _clean_env(url)
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql"):
+        parts = urlsplit(url)
+        query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                 if k.lower() != 'channel_binding']
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+    return url
 
-# Normalise whatever scheme was pasted into the env var (postgres://,
-# postgresql+psycopg://, postgresql+psycopg2://, ...) to plain postgresql://.
-# Plain postgresql:// is what psycopg2.connect() needs; for SQLAlchemy we add
-# the "+psycopg2" driver name below so it never tries to import "psycopg" (v3).
-import re as _re
-DATABASE_URL = _re.sub(r"^postgres(?:ql)?(?:\+\w+)?://", "postgresql://", DATABASE_URL.strip().strip('"').strip("'"), count=1)
 
-# Only fall back to SQLite locally -- on Vercel a silent fallback would hide
-# the real problem and lose data, so we keep the Postgres URL there.
-if (not IS_VERCEL) and DATABASE_URL.startswith("postgresql") and not _postgres_is_reachable(DATABASE_URL):
+# On Vercel prefer Neon's pooled address (made for serverless); locally use the direct one.
+_raw_database_url = (os.getenv("DATABASE_URL_POOLED") if ON_VERCEL else None) or os.getenv("DATABASE_URL")
+DATABASE_URL = _normalize_database_url(_raw_database_url) or f"sqlite:///{LOCAL_SQLITE_PATH}"
+
+if ON_VERCEL and DATABASE_URL.startswith("sqlite"):
+    print("[startup] WARNING: DATABASE_URL is not set in Vercel, so a temporary SQLite database "
+          "is used. Data will NOT be kept between requests. Add DATABASE_URL in the Vercel settings.")
+
+# Offline fallback to SQLite is only for development on your own computer.
+# On Vercel it would be read-only and different on every instance, so never do it there.
+if DATABASE_URL.startswith("postgresql") and not ON_VERCEL and not _postgres_is_reachable(DATABASE_URL):
     print("[startup] Falling back to a local SQLite database for this run:")
     print(f"[startup]   {LOCAL_SQLITE_PATH}")
     print("[startup] (Your .env DATABASE_URL is untouched -- once that Postgres")
@@ -113,58 +178,67 @@ if (not IS_VERCEL) and DATABASE_URL.startswith("postgresql") and not _postgres_i
 
 USING_SQLITE = DATABASE_URL.startswith("sqlite:")
 
-app.config["SQLALCHEMY_DATABASE_URI"] = (
-    DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
-    if DATABASE_URL.startswith("postgresql://") else DATABASE_URL
-)
+
+
+def _sqlalchemy_url(url):
+    """Names the database driver explicitly. Newer SQLAlchemy (2.1) switched its
+    default PostgreSQL driver from psycopg2 to psycopg (v3), which made a plain
+    postgresql:// URL crash on Vercel with "No module named 'psycopg'".
+    psycopg2-binary is what requirements.txt installs, so ask for it by name."""
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url[len("postgresql://"):]
+    return url
+
+
+# DATABASE_URL stays a plain libpq URL (psycopg2.connect() needs that form);
+# SQLAlchemy gets the same address with the driver written out.
+app.config["SQLALCHEMY_DATABASE_URI"] = _sqlalchemy_url(DATABASE_URL)
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = (
-    {} if USING_SQLITE else {"pool_pre_ping": True, "pool_recycle": 300}
-)
+
+if USING_SQLITE:
+    _engine_options = {}
+else:
+    # connect_timeout is generous because Neon needs a few seconds to wake up
+    # after it has been idle. NullPool = one fresh connection per request,
+    # which is what serverless functions need.
+    _engine_options = {"pool_pre_ping": True, "connect_args": {"connect_timeout": 15}}
+    if ON_VERCEL:
+        _engine_options["poolclass"] = NullPool
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = _engine_options
 
 db.init_app(app)
 
-# FIX: db.create_all() used to run unguarded, so any database problem
-# (wrong URL, DB asleep, no internet) crashed the whole app before it
-# could even start. Now a failure here prints a clear explanation and
-# lets the app boot anyway; DB-dependent pages will show an error
-# until the database is reachable, but the process won't die outright.
+# A failure here prints a clear explanation and lets the app boot anyway;
+# DB-dependent pages will show an error until the database is reachable.
 DB_AVAILABLE = True
-with app.app_context():
-    try:
-        db.create_all()
-    except Exception as e:
-        DB_AVAILABLE = False
-        print("=" * 70)
-        print("[startup] WARNING: could not reach the database on startup.")
-        print(f"[startup] {e}")
-        if not USING_SQLITE:
-            print("[startup] You're pointed at a cloud database (DATABASE_URL is")
-            print("[startup] set). This almost always means your machine has no")
-            print("[startup] internet connection right now, or the DB host is down.")
-            print("[startup] To develop fully offline, unset DATABASE_URL and the")
-            print("[startup] app will fall back to a local SQLite file instead.")
-        print("[startup] The app will still start, but pages that read or write")
-        print("[startup] feedback data will error until the database is reachable.")
-        print("=" * 70)
+if not ON_VERCEL:
+    with app.app_context():
+        try:
+            db.create_all()
+        except Exception as e:
+            DB_AVAILABLE = False
+            print("=" * 70)
+            print("[startup] WARNING: could not reach the database on startup.")
+            print(f"[startup] {e}")
+            if not USING_SQLITE:
+                print("[startup] You're pointed at a cloud database (DATABASE_URL is")
+                print("[startup] set). This almost always means your machine has no")
+                print("[startup] internet connection right now, or the DB host is down.")
+                print("[startup] To develop fully offline, unset DATABASE_URL and the")
+                print("[startup] app will fall back to a local SQLite file instead.")
+            print("[startup] The app will still start, but pages that read or write")
+            print("[startup] feedback data will error until the database is reachable.")
+            print("=" * 70)
+
 
 def get_db_connection():
     """Raw psycopg2 connection, kept available for any ad-hoc queries.
-
-    FIX: this used to hardcode host="localhost", user, and password,
-    so it would only ever work on your own machine even after the app
-    itself was deployed elsewhere. It now reuses the same DATABASE_URL
-    the rest of the app uses, so it follows the deployment wherever it
-    runs. Everything in this file that talks to feedback data goes
-    through the SQLAlchemy models instead of this function.
-    """
+    Reuses the same DATABASE_URL as the rest of the app."""
     if USING_SQLITE:
         raise RuntimeError(
             "get_db_connection() only works against Postgres. You're currently "
             "running on the local SQLite fallback (no DATABASE_URL set)."
         )
-    if psycopg2 is None:
-        raise RuntimeError("psycopg2 is not installed")
     conn = psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor)
     return conn
 
@@ -197,6 +271,201 @@ except ImportError:
     profanity = _FallbackProfanity()
 
 
+# ====================================================
+# LANGUAGE SUPPORT (Amharic is the default, like an ATM)
+#
+# Once a citizen picks a language, it is remembered in the session and
+# EVERY page, flash message, JSON response and voice-guide call uses it.
+# Every template automatically receives:
+#     lang  -> 'am' or 'en'
+#     t     -> dictionary of all interface texts in that language
+# so templates just write  {{ t.choose_category }}  instead of hardcoding
+# English. JavaScript can fetch the same dictionary from /api/i18n.
+# ====================================================
+SUPPORTED_LANGS = ('am', 'en')
+DEFAULT_LANG = 'am'
+
+UI_TEXT = {
+    'am': {
+        'org_name': 'የኢትዮጵያ ፌዴራል ፖሊስ',
+        'experience_question': 'ዛሬ ያገኙት አገልግሎት እንዴት ነበር?',
+        'choose_category': 'እባክዎ የአገልግሎት ዓይነት ይምረጡ',
+        'dark_mode': 'ጥቁር ገጽታ',
+        'light_mode': 'ብሩህ ገጽታ',
+        'back': 'ተመለስ',
+        'home': 'መነሻ',
+        'continue': 'ቀጥል',
+        'optional': 'አማራጭ',
+        'unlisted_title': 'የሚፈልጉትን አገልግሎት አላገኙም?',
+        'unlisted_help': 'ከላይ ባለው ዝርዝር ውስጥ የሚፈልጉትን አገልግሎት ካላገኙ፣ እባክዎ የሚፈልጉትን አገልግሎት ወይም ጥያቄ እዚህ ይጻፉ።',
+        'unlisted_placeholder': 'እባክዎ የሚፈልጉትን አገልግሎት ወይም ጥያቄ እዚህ ይጻፉ…',
+        'submit_request': 'ጥያቄውን ላክ',
+        'audio_assistance': 'የድምጽ እገዛ',
+        'english_guide': 'የእንግሊዝኛ መመሪያ',
+        'amharic_guide': 'የአማርኛ መመሪያ',
+        'kiosk_footer': 'የፌዴራል ፖሊስ ኪዮስክ V4.5',
+        'select_sub_service': 'እባክዎ የአገልግሎት ክፍል ይምረጡ',
+        'rating_title': 'እባክዎ አገልግሎቱን ደረጃ ይስጡ',
+        'rating_1': 'በጣም አልረካሁም',
+        'rating_2': 'አልረካሁም',
+        'rating_3': 'መካከለኛ',
+        'rating_4': 'ረክቻለሁ',
+        'rating_5': 'በጣም ረክቻለሁ',
+        'comment_label': 'አስተያየትዎ',
+        'comment_placeholder': 'አስተያየትዎን እዚህ ይጻፉ…',
+        'record_voice': 'በድምጽ ቅዳ',
+        'stop_recording': 'ቅጂውን አቁም',
+        'submit_feedback': 'አስተያየት ላክ',
+        'thank_you_title': 'እናመሰግናለን!',
+        'thank_you_message': 'አስተያየትዎ ተልኳል። አገልግሎቱን ስለተጠቀሙ እናመሰግናለን!',
+        'limit_message': 'ዛሬ አስተያየት አስገብተዋል። እባክዎ ነገ ይሞክሩ።',
+        'scan_title': 'እባክዎ የጣት አሻራዎን ያስገቡ',
+        'scan_instruction': 'ለመቀጠል ጣትዎን በስካነሩ ላይ ያድርጉ።',
+        'scan_success': 'የጣት አሻራ ታውቋል',
+        'choose_language': 'ቋንቋ ይምረጡ',
+    },
+    'en': {
+        'org_name': 'Ethiopian Federal Police',
+        'experience_question': 'How was your experience today?',
+        'choose_category': 'Please choose the service category',
+        'dark_mode': 'Dark Mode',
+        'light_mode': 'Light Mode',
+        'back': 'Back',
+        'home': 'Home',
+        'continue': 'Continue',
+        'optional': 'Optional',
+        'unlisted_title': 'Did you not find the service you need?',
+        'unlisted_help': 'If you did not get the service you are looking for from the list above, please write the service or request you need here.',
+        'unlisted_placeholder': 'Please write the service or request you need here…',
+        'submit_request': 'Submit Request',
+        'audio_assistance': 'AUDIO ASSISTANCE',
+        'english_guide': 'English Guide',
+        'amharic_guide': 'Amharic Guide',
+        'kiosk_footer': 'FEDERAL POLICE KIOSK V4.5',
+        'select_sub_service': 'Please select a service unit',
+        'rating_title': 'Please rate the service',
+        'rating_1': 'Very Dissatisfied',
+        'rating_2': 'Dissatisfied',
+        'rating_3': 'Neutral',
+        'rating_4': 'Satisfied',
+        'rating_5': 'Very Satisfied',
+        'comment_label': 'Your feedback',
+        'comment_placeholder': 'Write your feedback here…',
+        'record_voice': 'Record voice',
+        'stop_recording': 'Stop recording',
+        'submit_feedback': 'Submit Feedback',
+        'thank_you_title': 'Thank you!',
+        'thank_you_message': 'Your feedback has been sent. Thank you for using our service!',
+        'limit_message': 'You have already submitted feedback today. Please try again tomorrow.',
+        'scan_title': 'Please scan your fingerprint',
+        'scan_instruction': 'Place your finger on the sensor to continue.',
+        'scan_success': 'Fingerprint recognized',
+        'choose_language': 'Choose your language',
+    },
+}
+
+# Server-side messages (flash messages / JSON errors) -- one language at a time.
+MESSAGES = {
+    'am': {
+        'fp_required': 'እባክዎ አስተያየት ከማስገባትዎ በፊት የጣት አሻራዎን ያስገቡ።',
+        'daily_limit': 'ዛሬ በዚህ የጣት አሻራ አስተያየት አስገብተዋል፤ እባክዎ ነገ ይሞክሩ።',
+        'unlisted_empty': 'እባክዎ ከማስገባትዎ በፊት የሚፈልጉትን አገልግሎት ወይም አስተያየት ይግለጹ።',
+        'unlisted_ok': 'ጥያቄዎ በተሳካ ሁኔታ ተልኳል!',
+        'blocked_threat': '⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስለለው ራስ-ሰር ታግዷል፤ አልተላከም።',
+        'blocked_profanity': 'ያልተገባ ቃል ተገኝቷል። እባክዎን በትህትና አስተያየትዎን ያስቀምጡ።',
+        'success_title': 'እናመሰግናለን! 😊',
+        'success_msg': 'መልእክቱ ተልኳል አገልግሎቱን ስለተጠቀሙ እናመሰግናለን!!!',
+        'fp_recognized': 'የጣት አሻራ ታውቋል!',
+        'fp_verified': 'የጣት አሻራ ማረጋገጫ ተሳክቷል!',
+    },
+    'en': {
+        'fp_required': 'Please scan your fingerprint before submitting feedback.',
+        'daily_limit': 'You have already submitted feedback today with this fingerprint. Please try again tomorrow.',
+        'unlisted_empty': 'Please describe the service or comment before submitting.',
+        'unlisted_ok': 'Your request has been submitted successfully!',
+        'blocked_threat': '⚠️ Your message was automatically blocked because it appears to contain threatening, violent, or hateful language. This submission has not been saved.',
+        'blocked_profanity': 'Inappropriate language detected. Please keep your feedback respectful.',
+        'success_title': 'Thank you! 😊',
+        'success_msg': 'Your message has been sent. Thank you for using our service!',
+        'fp_recognized': 'Fingerprint recognized!',
+        'fp_verified': 'Fingerprint verified!',
+    },
+}
+
+# Citizen-facing Amharic names for the main service categories.
+SERVICE_NAMES_AM = {
+    'police_clearance': 'የፖሊስ ክሊራንስ እና መዛግብት',
+    'complaint': 'የወንጀል ምርመራ እና ቅሬታዎች',
+    'hospital': 'የህክምና አገልግሎቶች',
+    'logistics': 'ሎጂስቲክስ እና መኪና አስተዳደር',
+    'education_training': 'ትምህርት እና ስልጠና',
+    'hr': 'ሰው ሃብት አስተዳደር',
+    'help_desk': 'የአይቲ እርዳታ ማዕከል',
+    'other': 'አጠቃላይ ድጋፍ እና አስተዳደር',
+    'additional_request': 'ተጨማሪ ጥያቄ',
+}
+
+# "additional_request" is where unlisted requests are STORED, but it is
+# never offered to citizens as a service category.
+HIDDEN_CATEGORY_KEYS = {'additional_request'}
+
+
+def get_lang():
+    """Resolve the active language: ?lang= / form field first, then the
+    session (what the citizen picked earlier), then Amharic by default.
+    The result is stored back into the session so the whole visit stays
+    in one language."""
+    lang = (
+        request.args.get('lang')
+        or request.form.get('lang')
+        or session.get('lang')
+        or DEFAULT_LANG
+    )
+    lang = str(lang).strip().lower()
+    if lang not in SUPPORTED_LANGS:
+        lang = DEFAULT_LANG
+    session['lang'] = lang
+    return lang
+
+
+def msg(key, lang=None):
+    lang = lang or get_lang()
+    return MESSAGES.get(lang, MESSAGES[DEFAULT_LANG]).get(key, key)
+
+
+@app.before_request
+def force_localhost_for_webauthn():
+    """WebAuthn (fingerprint) refuses a raw IP address as its rpId, so
+    opening http://127.0.0.1:5000 always ends in 'Fingerprint scan
+    cancelled or failed'. Send local visitors to http://localhost:5000,
+    which the browser accepts as a secure origin."""
+    if request.method == 'GET' and request.host.split(':')[0] == '127.0.0.1':
+        return redirect(request.url.replace('//127.0.0.1', '//localhost', 1), code=302)
+
+
+@app.context_processor
+def inject_language():
+    lang = get_lang()
+    return {'lang': lang, 't': UI_TEXT[lang]}
+
+
+@app.route('/api/i18n')
+def api_i18n():
+    """Lets JavaScript on any page load the current language's texts."""
+    lang = get_lang()
+    return jsonify({'lang': lang, 'texts': UI_TEXT[lang]})
+
+
+@app.route('/api/set-language', methods=['POST'])
+def api_set_language():
+    data = request.get_json(silent=True) or {}
+    lang = str(data.get('lang') or '').strip().lower()
+    if lang not in SUPPORTED_LANGS:
+        return jsonify({'status': 'error', 'message': 'Unsupported language'}), 400
+    session['lang'] = lang
+    return jsonify({'status': 'success', 'lang': lang, 'texts': UI_TEXT[lang]})
+
+
 # ----------------------------------------------------
 # COMPREHENSIVE PROFANITY FILTER (አማርኛ + Manglish + English)
 # ----------------------------------------------------
@@ -227,18 +496,9 @@ def is_inappropriate(text):
 
 # ----------------------------------------------------
 # AI TOXICITY / THREAT DETECTION
-#
-# is_inappropriate() above only catches words on a hardcoded list, so a
-# genuine threat like "I hate you and want to hurt you" sails straight
-# through it -- there's no profanity in that sentence, just intent to
-# harm. This runs the actual comment text through OpenAI's moderation
-# model, which is trained to recognize threats, hate speech, harassment,
-# and violent language regardless of wording. Any submission flagged
-# here is automatically blocked before it's saved, the citizen sees a
-# clear warning, and the attempt is logged to the admin audit trail so
-# staff can review it -- since on a police feedback system, a real
-# threat is something worth someone actually seeing, not just silently
-# discarding.
+# Runs the comment through OpenAI's moderation model (threats, hate,
+# harassment, violence). Fails OPEN if the API is unreachable so a
+# network hiccup never blocks legitimate feedback.
 # ----------------------------------------------------
 THREAT_CATEGORIES = {
     "violence", "violence/graphic",
@@ -249,12 +509,7 @@ THREAT_CATEGORIES = {
 
 
 def check_content_safety(text):
-    """Runs OpenAI's moderation model over free-text feedback/comments.
-    Returns (is_flagged, flagged_categories). Fails OPEN (returns
-    "not flagged") if the moderation API itself is unreachable, so a
-    network hiccup or missing API key never blocks legitimate feedback
-    from being submitted -- the profanity list in is_inappropriate()
-    still runs regardless, as a baseline."""
+    """Returns (is_flagged, flagged_categories)."""
     if not text or not text.strip():
         return False, []
     try:
@@ -271,10 +526,8 @@ def check_content_safety(text):
 
 
 def evaluate_comment_safety(comment):
-    """Single entry point used by every submission route that accepts
-    free text. Runs the fast local profanity check first, then the AI
-    moderation check. Returns (is_blocked, reason, flagged_categories)
-    where reason is 'profanity', 'moderation', or None."""
+    """Returns (is_blocked, reason, flagged_categories) where reason is
+    'profanity', 'moderation', or None."""
     if is_inappropriate(comment):
         return True, 'profanity', []
 
@@ -287,23 +540,8 @@ def evaluate_comment_safety(comment):
 
 # ----------------------------------------------------
 # RATING NORMALIZATION (fixes the "□" tofu box in Excel/Word/PDF)
-#
-# The database ends up with a mix of raw emoji ('😊') and plain numbers
-# ('4') in the rating column depending on which version of the frontend
-# submitted the record. That's fine for the web dashboard (which has a
-# proper emoji font available in the browser), but openpyxl/python-docx/
-# reportlab generate their files with fonts that often don't ship a
-# color-emoji glyph, so the raw emoji character renders as an empty box
-# in Excel/Word/PDF viewers that don't have a matching font installed.
-#
-# The fix: always resolve a rating down to (number, emoji, label) and
-# write "4/5 😊 (Satisfied)" into reports. The number and label are
-# plain text and will always be legible; the emoji is included as a
-# best-effort extra (we also point the Rating column at "Segoe UI
-# Emoji" in Excel/Word so it renders where that font is available) but
-# whether it displays as a color glyph ultimately depends on fonts
-# installed in the viewer app (Excel/Word/Acrobat/etc.) -- that part is
-# outside what the generated file itself can force.
+# Reports always write "4/5 😊 (Satisfied)" so the number and label stay
+# legible even where the viewer has no emoji font.
 # ----------------------------------------------------
 RATING_EMOJI_TO_NUMBER = {
     '😡': '1',
@@ -330,9 +568,8 @@ RATING_NUMBER_TO_LABEL = {
 
 
 def normalize_rating(raw_rating):
-    """Best-effort conversion of a stored rating value (already a 1-5
-    number, a raw emoji, or something odd from older/legacy data) into
-    a consistent (number, emoji, label) triple."""
+    """Best-effort conversion of a stored rating value into a consistent
+    (number, emoji, label) triple."""
     raw = str(raw_rating).strip()
 
     if raw in RATING_EMOJI_TO_NUMBER:
@@ -372,19 +609,14 @@ class Feedback(db.Model):
     rating = db.Column(db.String(50), nullable=False)
     comment = db.Column(db.Text, nullable=True)
     audio_status = db.Column(db.String(100), default='No audio recorded')
-    # The actual recorded voice-feedback clip, stored in the database
-    # (not on disk) so it survives Vercel's read-only/ephemeral
-    # filesystem and cold starts, and can be played back from the admin
-    # dashboard or linked from an exported report.
+    # The recorded voice-feedback clip, stored in the database (not on
+    # disk) so it survives Vercel's read-only/ephemeral filesystem.
     audio_filename = db.Column(db.String(255), nullable=True)
     audio_mimetype = db.Column(db.String(100), nullable=True)
     audio_data = db.Column(db.LargeBinary, nullable=True)
     is_read = db.Column(db.Boolean, default=False)
     # Which enrolled fingerprint (WebAuthn credential id) submitted this
-    # record, if any. Used to enforce "one feedback per fingerprint per
-    # day" instead of the old per-session counter. Nullable so existing
-    # rows (and any submission path that legitimately has no fingerprint
-    # identity attached yet) don't break.
+    # record. Used to enforce "one feedback per fingerprint per day".
     fingerprint_credential_id = db.Column(db.String(255), nullable=True, index=True)
     timestamp = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -392,9 +624,8 @@ class Feedback(db.Model):
 class FingerprintRecord(db.Model):
     __tablename__ = 'fingerprint_records'
     id = db.Column(db.Integer, primary_key=True)
-    # The WebAuthn credential id (base64url, as returned by the platform
-    # authenticator) is what actually distinguishes one enrolled finger
-    # from another on this kiosk. It's unique per registered fingerprint.
+    # The WebAuthn credential id is what distinguishes one enrolled
+    # finger from another on this kiosk.
     credential_id = db.Column(db.String(255), unique=True, nullable=True, index=True)
     user_id = db.Column(db.String(100), nullable=True)
     fingerprint_data = db.Column(db.Text, nullable=False)
@@ -404,7 +635,7 @@ class FingerprintRecord(db.Model):
     last_used = db.Column(db.DateTime, default=datetime.utcnow)
 
 
-class Service(db.Model):
+class Service(db.Model):  # pyright: ignore[reportGeneralTypeIssues]
     __tablename__ = 'services'
     id = db.Column(db.Integer, primary_key=True)
     service_key = db.Column(db.String(50), unique=True, nullable=False)
@@ -536,11 +767,8 @@ def ensure_postgresql_schema():
 
 
 def ensure_fingerprint_schema():
-    """Adds the new fingerprint-identity columns to an already-existing
-    fingerprint_records table. db.create_all() only creates tables that
-    don't exist yet -- it can't add columns to one that's already there,
-    so a database created before this feature was added needs this to
-    pick up credential_id, sign_count, and last_used."""
+    """Adds the fingerprint-identity columns to an already-existing
+    fingerprint_records table (db.create_all() can't add columns)."""
     inspector = inspect(db.engine)
     if "fingerprint_records" not in inspector.get_table_names():
         return
@@ -568,8 +796,7 @@ def ensure_fingerprint_schema():
 
 def ensure_feedback_schema():
     """Adds fingerprint_credential_id and the audio-recording columns to
-    an already-existing feedbacks table, for the same reason as
-    ensure_fingerprint_schema() above."""
+    an already-existing feedbacks table."""
     inspector = inspect(db.engine)
     if "feedbacks" not in inspector.get_table_names():
         return
@@ -719,7 +946,30 @@ def init_db():
         db.session.commit()
 
 
-if DB_AVAILABLE:
+_DB_READY = False
+_NO_DB_ENDPOINTS = {'static', 'fingerprint', 'welcome_page', 'health_check', 'service_worker'}
+
+
+@app.before_request
+def prepare_database_once():
+    """Vercel starts a fresh process often. Preparing the tables at import time
+    made every cold start slow (and failed when Neon was still waking up), so
+    there it happens on the first request that really needs the database, and
+    is retried on the next request if it failed."""
+    global _DB_READY
+    if not ON_VERCEL or _DB_READY or request.endpoint in _NO_DB_ENDPOINTS or request.endpoint is None:
+        return None
+    try:
+        init_db()
+        _DB_READY = True
+    except Exception as e:
+        print("[startup] Database preparation failed, will retry on the next request:", repr(e))
+    return None
+
+
+if ON_VERCEL:
+    print("[startup] Running on Vercel: database tables are prepared on the first request that needs them.")
+elif DB_AVAILABLE:
     try:
         init_db()
         print("[startup] Successfully initialized database tables "
@@ -735,8 +985,7 @@ def log_admin_action(username, description):
     try:
         with app.app_context():
             # Clear any dangling failed-transaction state from an earlier
-            # query in this request so this insert doesn't get silently
-            # dropped along with it.
+            # query in this request so this insert doesn't get dropped.
             db.session.rollback()
             log = AuditLog()
             log.admin_user = str(username)
@@ -749,20 +998,43 @@ def log_admin_action(username, description):
         traceback.print_exc()
 
 
-def get_service_map():
+def get_service_map(lang='en', include_additional=False):
+    """{service_key: display_name}.
+
+    - lang='am' returns the Amharic category names (citizen pages).
+    - 'additional_request' is NEVER returned as a category unless
+      include_additional=True (only the admin dashboard asks for that, so
+      staff can still open the unlisted requests folder).
+    """
     with app.app_context():
         services = Service.query.order_by(Service.id.asc()).all()
-        return {s.service_key: s.service_name for s in services}
+        result = {}
+        for s in services:
+            if s.service_key in HIDDEN_CATEGORY_KEYS:
+                continue
+            name = s.service_name
+            if lang == 'am':
+                name = SERVICE_NAMES_AM.get(s.service_key, name)
+            result[s.service_key] = name
+
+        if include_additional:
+            result['additional_request'] = (
+                SERVICE_NAMES_AM['additional_request'] if lang == 'am' else 'Additional Requests'
+            )
+        return result
 
 
-def get_sub_service_map():
+def get_sub_service_map(lang='en'):
     with app.app_context():
         rows = SubService.query.all()
         sub_map = {}
         for row in rows:
             if row.service_key not in sub_map:
                 sub_map[row.service_key] = {}
-            sub_map[row.service_key][row.sub_service_key] = row.sub_service_name
+            name = row.sub_service_name
+            if lang == 'am' and row.amharic_name and '?' not in row.amharic_name:
+                name = row.amharic_name
+            sub_map[row.service_key][row.sub_service_key] = name
         return sub_map
 
 
@@ -814,36 +1086,170 @@ def get_admin_credentials():
     }
 
 
+# ----------------------------------------------------
+# ONE FEEDBACK PER PERSON PER DAY
+#
+# "Person" = enrolled fingerprint (WebAuthn credential id). "Day" = the
+# local Ethiopian calendar day (UTC+3), so the limit resets at local
+# midnight and not at 3:00 AM like plain UTC would. ANY submission
+# (normal feedback OR an unlisted request) uses up that day's one slot.
+# ----------------------------------------------------
+EAT_OFFSET = timedelta(hours=3)
+
+
+def _today_start_utc():
+    """Start of the current Ethiopian day, expressed in UTC (the
+    timezone feedback timestamps are stored in)."""
+    now_eat = datetime.utcnow() + EAT_OFFSET
+    start_eat = now_eat.replace(hour=0, minute=0, second=0, microsecond=0)
+    return start_eat - EAT_OFFSET
+
+
 def _has_submitted_today(credential_id):
-    """True if this specific fingerprint (WebAuthn credential id) has
-    already submitted a Feedback record today. This is the core of the
-    'one feedback per person per day, many people per device' rule --
-    it's checked at scan time (to greet a repeat visitor honestly) and
-    enforced again at submit time (in case a lot of time passed between
-    the scan and the submit)."""
+    """True if this specific fingerprint has already submitted a Feedback
+    record (of any kind) today. Checked at scan time (to greet a repeat
+    visitor honestly) and enforced again at submit time."""
     if not credential_id:
         return False
-    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     return db.session.query(Feedback.id).filter(
         Feedback.fingerprint_credential_id == credential_id,
-        Feedback.timestamp >= today_start
+        Feedback.timestamp >= _today_start_utc()
     ).first() is not None
 
 
 # ----------------------------------------------------
-# ADVANCED SEARCH, FILTER & REPORT BUILDERS
+# ETHIOPIAN + GREGORIAN (EUROPEAN) CALENDAR DISPLAY
+#
+# Timestamps are stored in UTC. For display they are shifted to Ethiopian
+# local time (UTC+3), then shown in BOTH calendars:
+#     EC: ኅዳር 19, 2019 ዓ.ም
+#     GC: Nov 28, 2026
+#     05:47 AM (EAT)
+# ----------------------------------------------------
+ETHIOPIC_MONTHS_AM = [
+    'መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ', 'ጥር', 'የካቲት',
+    'መጋቢት', 'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'
+]
+ETHIOPIC_MONTHS_EN = [
+    'Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit',
+    'Megabit', 'Miazia', 'Ginbot', 'Sene', 'Hamle', 'Nehase', 'Pagume'
+]
+GREGORIAN_MONTHS_EN = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+]
+
+
+def gregorian_to_ethiopian(year, month, day):
+    """Convert a Gregorian date to (ethiopian_year, ethiopian_month, ethiopian_day)."""
+    a = (14 - month) // 12
+    y = year + 4800 - a
+    m = month + 12 * a - 3
+    jdn = day + (153 * m + 2) // 5 + 365 * y + y // 4 - y // 100 + y // 400 - 32045
+
+    eth_epoch = 1723856
+    r = (jdn - eth_epoch) % 1461
+    n = (r % 365) + 365 * (r // 1460)
+    eth_year = 4 * ((jdn - eth_epoch) // 1461) + r // 365 - r // 1460
+    eth_month = n // 30 + 1
+    eth_day = n % 30 + 1
+    return eth_year, eth_month, eth_day
+
+
+def _parse_db_datetime(value):
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None)
+    if isinstance(value, str) and value.strip():
+        raw = value.strip()
+        try:
+            return datetime.fromisoformat(raw.replace("Z", "+00:00")).replace(tzinfo=None)
+        except ValueError:
+            try:
+                return datetime.strptime(raw.split('.')[0], '%Y-%m-%d %H:%M:%S')
+            except ValueError:
+                return None
+    return None
+
+
+def _dual_date_parts(value, amharic_months=False):
+    dt = _parse_db_datetime(value)
+    if not dt:
+        return None
+    local = dt + EAT_OFFSET  # stored in UTC -> Ethiopian local time
+    ey, em, ed = gregorian_to_ethiopian(local.year, local.month, local.day)
+    months = ETHIOPIC_MONTHS_AM if amharic_months else ETHIOPIC_MONTHS_EN
+    eth = f"{months[em - 1]} {ed}, {ey} " + ("ዓ.ም" if amharic_months else "E.C.")
+    greg = f"{GREGORIAN_MONTHS_EN[local.month - 1]} {local.day:02d}, {local.year}"
+    clock = local.strftime('%I:%M %p') + " (EAT)"
+    return eth, greg, clock
+
+
+def format_dual_datetime_text(value, sep=" | "):
+    """Plain-text version for Excel / Word / PDF exports (English month
+    names, because the default PDF font has no Ethiopic glyphs)."""
+    parts = _dual_date_parts(value, amharic_months=False)
+    if not parts:
+        return str(value or '')
+    eth, greg, clock = parts
+    return f"EC: {eth}{sep}GC: {greg}{sep}{clock}"
+
+
+@app.template_filter('dual_datetime')
+def dual_datetime_filter(value):
+    """HTML cell: Ethiopian date, Gregorian date and time, stacked."""
+    from markupsafe import Markup, escape
+    parts = _dual_date_parts(value, amharic_months=True)
+    if not parts:
+        return Markup('')
+    eth, greg, clock = parts
+    return Markup(
+        '<div class="date-cell">'
+        f'<div class="date-eth"><span class="date-tag">EC</span>{escape(eth)}</div>'
+        f'<div class="date-greg"><span class="date-tag">GC</span>{escape(greg)}</div>'
+        f'<div class="date-time">{escape(clock)}</div>'
+        '</div>'
+    )
+
+
+def _read_uploaded_audio():
+    """Pulls the recorded voice-feedback clip out of a multipart POST, if
+    one was attached (FormData field 'audio'). Returns (bytes, filename,
+    mimetype) or (None, None, None)."""
+    audio_file = request.files.get('audio')
+    if not audio_file or not audio_file.filename:
+        return None, None, None
+    audio_bytes = audio_file.read()
+    if not audio_bytes:
+        return None, None, None
+    return audio_bytes, audio_file.filename, (audio_file.mimetype or 'audio/webm')
+
+
+# ----------------------------------------------------
+# UNLISTED SERVICE REQUEST ("Did you not find the service you need?")
+#
+# This is NOT a service category any more -- it's the box at the bottom
+# of the services page. It is stored with service_name='additional_request'
+# but never shown in the citizen's category list.
 # ----------------------------------------------------
 @app.route('/submit-unlisted', methods=['POST'])
 def submit_unlisted():
+    lang = get_lang()
     unlisted_text = (request.form.get('unlisted_request') or '').strip()
 
     if not unlisted_text:
-        flash('Please describe the service or comment before submitting.', 'error')
-        return redirect(url_for('services'))
+        flash(msg('unlisted_empty', lang) or '', 'error')
+        return redirect(url_for('services', lang=lang))
 
-    # Same toxicity/threat screening as the main feedback form -- this
-    # route used to skip it entirely, so a threatening or abusive
-    # "unlisted request" would have gone straight into the database.
+    # Same one-per-person-per-day rule as the main feedback form.
+    fingerprint_credential_id = session.get('fingerprint_credential_id')
+    if not fingerprint_credential_id:
+        flash(msg('fp_required', lang) or '', 'error')
+        return redirect(url_for('fingerprint'))
+
+    if _has_submitted_today(fingerprint_credential_id):
+        return redirect(url_for('thank_you_page', message='limit', lang=lang))
+
+    # Same toxicity/threat screening as the main feedback form.
     is_blocked, block_reason, flagged_categories = evaluate_comment_safety(unlisted_text)
     if is_blocked:
         if block_reason == 'moderation':
@@ -852,49 +1258,50 @@ def submit_unlisted():
                 f"Blocked an unlisted-service submission for toxic/threatening content. "
                 f"Categories: {', '.join(flagged_categories)}. Text: {unlisted_text[:200]}"
             )
-            flash(
-                "⚠️ Your message was automatically blocked because it appears to contain "
-                "threatening, violent, or hateful language. This submission has not been saved. / "
-                "⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስለሌለው ራስ-ሰር ታግዷል፤ አልተላከም።",
-                'error'
-            )
+            flash(msg('blocked_threat', lang) or '', 'error')
         else:
             log_admin_action(
                 'SYSTEM_ALERT',
                 f"Blocked an unlisted-service submission for profane language: {unlisted_text[:200]}"
             )
-            flash(
-                "ያልተገባ ቃል ተገኝቷል። እባክዎን በትህትና ያስቀምጡ። / "
-                "Inappropriate language detected. Please keep it respectful.",
-                'error'
-            )
-        return redirect(url_for('services'))
+            flash(msg('blocked_profanity', lang) or '', 'error')
+        return redirect(url_for('services', lang=lang))
 
-    # Create a feedback record explicitly tagged as Additional Requests
-    new_feedback = Feedback()
-    new_feedback.service_name = 'additional_request'
-    new_feedback.sub_service = 'Unlisted Request / Comment'
-    new_feedback.rating = '💬 (Unlisted)'
-    new_feedback.comment = unlisted_text
-    new_feedback.audio_status = 'No audio recorded'
-    new_feedback.timestamp = datetime.utcnow()
+    try:
+        new_feedback = Feedback()
+        new_feedback.service_name = 'additional_request'
+        new_feedback.sub_service = 'Unlisted Request / Comment'
+        new_feedback.rating = '💬 (Unlisted)'
+        new_feedback.comment = unlisted_text
+        new_feedback.audio_status = 'No audio recorded'
+        new_feedback.is_read = False
+        new_feedback.fingerprint_credential_id = fingerprint_credential_id
+        # Always server time, so the daily limit can't be dodged with a fake timestamp.
+        new_feedback.timestamp = datetime.utcnow()
 
-    # Same voice-recording support as the main feedback form -- if the
-    # "record voice" widget attached a clip to this submission, persist
-    # it the same way (playable later from the admin dashboard/reports).
-    audio_bytes, audio_filename, audio_mimetype = _read_uploaded_audio()
-    if audio_bytes:
-        new_feedback.audio_data = audio_bytes
-        new_feedback.audio_filename = audio_filename
-        new_feedback.audio_mimetype = audio_mimetype
-        size_kb = round(len(audio_bytes) / 1024, 1)
-        new_feedback.audio_status = f"Audio recorded ({size_kb} KB)"
+        audio_bytes, audio_filename, audio_mimetype = _read_uploaded_audio()
+        if audio_bytes:
+            new_feedback.audio_data = audio_bytes
+            new_feedback.audio_filename = audio_filename
+            new_feedback.audio_mimetype = audio_mimetype
+            size_kb = round(len(audio_bytes) / 1024, 1)
+            new_feedback.audio_status = f"Audio recorded ({size_kb} KB)"
 
-    db.session.add(new_feedback)
-    db.session.commit()
+        db.session.add(new_feedback)
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        print("UNLISTED SUBMIT ERROR:", str(e))
+        flash(str(e), 'error')
+        return redirect(url_for('services', lang=lang))
 
-    flash('Your request has been submitted successfully!', 'success')
-    return redirect(url_for('services'))
+    # This person's slot for today is used; the next citizen must scan.
+    session.pop('fingerprint_credential_id', None)
+
+    flash(msg('unlisted_ok', lang) or '', 'success')
+    return redirect(url_for('thank_you_page', lang=lang))
+
+
 def _resolve_service_key(fb, service_key_by_name):
     """Best-effort normalization of a feedback row's stored service_name
     into one of the canonical service_key values from the services table."""
@@ -904,10 +1311,7 @@ def _resolve_service_key(fb, service_key_by_name):
 
 def get_filtered_feedbacks(admin_type, assigned_service, assigned_sub):
     """Returns Feedback rows scoped to this admin, then narrowed by
-    whichever of the search/filter query params are present. Both the
-    'folder' click (?service=...) and the advanced filter dropdown
-    (?service_filter=...) are honored; the free-text box is accepted as
-    either 'search' (current template) or 'q' (legacy links)."""
+    whichever of the search/filter query params are present."""
     search_query = (request.args.get('search') or request.args.get('q') or '').strip()
     service_filter = request.args.get('service_filter', 'all')
     folder_filter = request.args.get('service', 'all')
@@ -965,6 +1369,7 @@ def get_filtered_feedbacks(admin_type, assigned_service, assigned_sub):
                         dt_rec = None
 
             if dt_rec:
+                dt_rec = dt_rec + EAT_OFFSET  # compare on the Ethiopian (UTC+3) calendar day
                 if date_from:
                     try:
                         df_dt = datetime.strptime(date_from, '%Y-%m-%d')
@@ -983,6 +1388,7 @@ def get_filtered_feedbacks(admin_type, assigned_service, assigned_sub):
         if search_query:
             q_lower = search_query.lower()
             combined_text = f"#{fb.id} {fb.service_name} {fb.sub_service} {fb.rating} {fb.comment} {fb.timestamp}".lower()
+
             if q_lower not in combined_text:
                 continue
 
@@ -994,8 +1400,7 @@ def get_filtered_feedbacks(admin_type, assigned_service, assigned_sub):
 
 def build_ai_insights(records):
     """Lightweight, dependency-free heuristics for the dashboard's
-    'AI Summary & Insights' card, computed straight from the scoped
-    Postgres records (no external API calls)."""
+    'AI Summary & Insights' card (no external API calls)."""
     if not records:
         return {
             'satisfaction': 'N/A',
@@ -1010,7 +1415,7 @@ def build_ai_insights(records):
     positive_count = sum(1 for fb in records if str(fb.rating).strip() in positive_ratings)
     satisfaction_pct = round((positive_count / len(records)) * 100)
 
-    service_map = get_service_map()
+    service_map = get_service_map(include_additional=True)
     service_totals = {}
     for fb in records:
         key = str(fb.service_name).strip().lower()
@@ -1061,8 +1466,7 @@ def generate_excel_report(records, base_url=""):
     meta_font = Font(name="Calibri", size=10, italic=True, color="555555")
     data_font = Font(name="Calibri", size=10)
     # Rating column gets a font more likely to carry emoji glyphs. The
-    # number + word label alongside it (see format_rating_for_report)
-    # is what stays legible even where this font isn't installed.
+    # number + word label alongside it stays legible everywhere.
     rating_font = Font(name="Segoe UI Emoji", size=10)
     link_font = Font(name="Calibri", size=10, color="0563C1", underline="single")
 
@@ -1079,7 +1483,7 @@ def generate_excel_report(records, base_url=""):
     ws.cell(row=2, column=1).font = meta_font
     ws.append([])
 
-    headers = ["ID", "Service", "Sub-Service", "Rating", "Comment", "Audio Feedback", "Submission Date"]
+    headers = ["ID", "Service", "Sub-Service", "Rating", "Comment", "Audio Feedback", "Submission Date (EC / GC)"]
     ws.append(headers)
 
     for col_num in range(1, len(headers) + 1):
@@ -1099,7 +1503,7 @@ def generate_excel_report(records, base_url=""):
             format_rating_for_report(rec.rating),
             rec.comment or "No comment provided.",
             audio_display,
-            str(rec.timestamp)
+            format_dual_datetime_text(rec.timestamp, sep="\n")
         ])
         for c_idx in range(1, len(headers) + 1):
             cell = ws.cell(row=r_idx, column=c_idx)
@@ -1108,12 +1512,9 @@ def generate_excel_report(records, base_url=""):
                 cell.font = rating_font
             elif c_idx == 6 and has_audio and base_url:
                 cell.font = link_font
-                # For merged cells, assign hyperlink to the top-left cell of the merged range
                 url = f"{base_url}/admin/audio/{rec.id}"
                 # Always assign the hyperlink to the top-left (anchor) cell of the
-                # (possibly merged) region. Some cell proxy types (e.g. MergedCell)
-                # do not allow setting attributes like .hyperlink, so ensure we
-                # obtain a real writable Cell from the worksheet.
+                # (possibly merged) region; MergedCell proxies are read-only.
                 anchor_row: int | None = None
                 anchor_col: int | None = None
                 if isinstance(cell, MergedCell):
@@ -1129,14 +1530,20 @@ def generate_excel_report(records, base_url=""):
                 anchor_cell.hyperlink = Hyperlink(ref=anchor_cell.coordinate, target=url)
             else:
                 cell.font = data_font
-            if c_idx in [1, 4, 7]:
+            if c_idx == 7:
+                cell.alignment = Alignment(horizontal="center", vertical="top", wrap_text=True)
+            elif c_idx in [1, 4]:
                 cell.alignment = Alignment(horizontal="center")
 
     for col in ws.columns:
-        max_len = max(len(str(cell.value or '')) for cell in col)
+        # Longest single line (the date cell is 3 lines) decides the width.
+        max_len = max(
+            max((len(line) for line in str(cell.value or '').split('\n')), default=0)
+            for cell in col
+        )
         if col[0].column is not None:
             col_letter = get_column_letter(int(col[0].column))
-            ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
+            ws.column_dimensions[col_letter].width = min(max(max_len + 4, 12), 70)
 
     output = io.BytesIO()
     wb.save(output)
@@ -1221,7 +1628,7 @@ def generate_word_report(records, base_url=""):
         has_audio = bool(getattr(rec, 'audio_data', None))
 
         row_cells = table.add_row().cells
-        row_cells[0].text = f"#{rec.id}\n{str(rec.timestamp).split()[0]}"
+        row_cells[0].text = f"#{rec.id}\n{format_dual_datetime_text(rec.timestamp, sep=chr(10))}"
         row_cells[1].text = f"{rec.service_name}\n({rec.sub_service})"
         row_cells[2].text = format_rating_for_report(rec.rating)
         row_cells[3].text = rec.comment or "No comment."
@@ -1326,14 +1733,12 @@ def generate_pdf_report(records, base_url=""):
         table_data.append([
             Paragraph(f"#{rec.id}", cell_style),
             Paragraph(f"<b>{rec.service_name}</b><br/>{rec.sub_service}", cell_style),
-            # Note: reportlab's default Helvetica has no color-emoji
-            # glyphs, so the number/label text is what actually carries
-            # the rating here -- the emoji character is included but may
-            # not render depending on the PDF viewer's fonts.
+            # reportlab's default Helvetica has no color-emoji glyphs, so the
+            # number/label text is what actually carries the rating here.
             Paragraph(format_rating_for_report(rec.rating), cell_style),
             Paragraph(rec.comment or "No comment provided.", cell_style),
             Paragraph(audio_cell_text, cell_style),
-            Paragraph(str(rec.timestamp), cell_style)
+            Paragraph(format_dual_datetime_text(rec.timestamp, sep="<br/>"), cell_style)
         ])
 
     col_widths = [50, 160, 90, 230, 100, 110]
@@ -1363,16 +1768,16 @@ def transcribe_audio():
     """Endpoint to handle speech-to-text conversion using OpenAI Whisper API."""
     if 'audio' not in request.files:
         return jsonify({'error': 'No audio file provided'}), 400
-    
+
     audio_file = request.files['audio']
-    
+
     # Save the incoming audio temporarily in our Vercel-safe writable cache directory
-    temp_audio_path = os.path.join(TTS_CACHE_DIR, 'temp_recording.webm')
+    temp_audio_path = os.path.join(TTS_CACHE_DIR, f'temp_recording_{secrets.token_hex(6)}.webm')
     audio_file.save(temp_audio_path)
-    
+
     try:
         with open(temp_audio_path, 'rb') as f:
-            # Call OpenAI Whisper model for speech-to-text
+            # Whisper auto-detects Amharic; pass language="am" if you want to force it.
             transcript = client.audio.transcriptions.create(
                 model="whisper-1",
                 file=f
@@ -1385,15 +1790,16 @@ def transcribe_audio():
         # Clean up the temp file
         if os.path.exists(temp_audio_path):
             os.remove(temp_audio_path)
+
+
 # ----------------------------------------------------
 # PROGRESSIVE WEB APP (PWA) OFFLINE ROUTE
 # ----------------------------------------------------
 @app.route('/sw.js')
 def service_worker():
     response = app.send_static_file('sw.js')
-    # A service worker file must be served from the site root with this
-    # header, or the browser will refuse to let it control the whole
-    # site (it would only control /static/*).
+    # A service worker must be served from the site root with this header,
+    # or it would only control /static/*.
     response.headers['Service-Worker-Allowed'] = '/'
     return response
 
@@ -1403,35 +1809,39 @@ def service_worker():
 # ----------------------------------------------------
 @app.route('/')
 def fingerprint():
-    return render_template('fingerprint.html')
+    # A new citizen always starts in Amharic ("ATM style"); they can
+    # switch to English on the language screen.
+    if 'lang' not in request.args:
+        session.pop('lang', None)
+    lang = get_lang()
+    return render_template('fingerprint.html', lang=lang)
 
 
 @app.route('/welcome')
 @app.route('/language')
 def welcome_page():
-    lang = request.args.get('lang', 'am')
+    lang = get_lang()
     return render_template('welcome.html', lang=lang)
 
 
 @app.route('/services')
 def services():
-    lang = request.args.get('lang', 'am')
-    service_map = get_service_map()
+    lang = get_lang()
+    # Localized category list. 'additional_request' is never included --
+    # the "Did you not find the service you need?" box at the bottom of
+    # the page is the only place unlisted requests are entered.
+    service_map = get_service_map(lang)
     return render_template('services.html', lang=lang, service_map=service_map)
 
 
 @app.route('/feedback')
 def feedback():
-    lang = request.args.get('lang', 'am')
+    lang = get_lang()
     service = request.args.get('service', 'police_clearance')
-    # FIX: sub_service and custom_service were being read by the browser's
-    # URL but never handed to the template, so feedback.html had no way
-    # to know an "unlisted service" request was in progress or what the
-    # citizen had typed. Both are now passed through explicitly.
     sub_service = request.args.get('sub_service', '')
     custom_service = request.args.get('custom_service', '')
-    service_map = get_service_map()
-    sub_service_map = get_sub_service_map()
+    service_map = get_service_map(lang)
+    sub_service_map = get_sub_service_map(lang)
     return render_template(
         'feedback.html', lang=lang, service=service,
         sub_service=sub_service, custom_service=custom_service,
@@ -1439,16 +1849,18 @@ def feedback():
     )
 
 
-# FIX: this route didn't exist at all. submit_feedback() referenced
-# url_for('thank_you_page') behind an `if 'thank_you_page' in globals()`
-# check that always evaluated False, so every successful/limited/blocked
-# submission fell through to admin_dashboard -- which then bounced an
-# unauthenticated citizen straight to the admin login screen. Now there
-# is a real page to land on, using your thank_you.html template.
 @app.route('/thank-you')
 def thank_you_page():
-    message = request.args.get('message', '')
-    return render_template('thank_you.html', message=message)
+    lang = get_lang()
+    message_code = request.args.get('message', '')
+    if message_code == 'limit':
+        message_text = UI_TEXT[lang]['limit_message']
+    else:
+        message_text = UI_TEXT[lang]['thank_you_message']
+    return render_template(
+        'thank_you.html', lang=lang,
+        message=message_code, message_text=message_text
+    )
 
 
 # ----------------------------------------------------
@@ -1496,7 +1908,7 @@ def get_departments():
                 "icon": "fa-headset"
             },
             "other": {
-                "title": {"en": "General Support & Admin", "am": "አጠቃላይ ድጋፍ እና አስተዳ�ደር"},
+                "title": {"en": "General Support & Admin", "am": "አጠቃላይ ድጋፍ እና አስተዳደር"},
                 "description": {"en": "Reception, ICT support, finance, and administration", "am": "እንግዳ መቀበያ፣ ፋይናንስ እና አስተዳደር"},
                 "icon": "fa-building-shield"
             }
@@ -1505,6 +1917,9 @@ def get_departments():
         departments = {}
         for row in rows:
             s_key = row.service_key
+            # Unlisted requests are not a department/category.
+            if s_key in HIDDEN_CATEGORY_KEYS:
+                continue
             if s_key not in departments:
                 meta = category_meta.get(s_key, {
                     "title": {"en": s_key.replace('_', ' ').title(), "am": s_key},
@@ -1540,42 +1955,18 @@ def get_departments():
 # ----------------------------------------------------
 # FINGERPRINT API ROUTES (WebAuthn platform-biometric verification)
 #
-# REWORK: the fingerprint scan used to only prove "a real finger was
-# used" -- it never distinguished *which* finger. Every scan created a
-# brand-new WebAuthn credential and threw it away as far as identity
-# goes, so there was no way to tell two different citizens on the same
-# kiosk apart, and no way to stop the same citizen from scanning
-# repeatedly and submitting feedback as many times as they liked.
-#
-# Now each enrolled fingerprint has its own WebAuthn credential id,
-# stored in FingerprintRecord.credential_id. The kiosk flow is:
-#
-#   1. GET /api/fingerprint/challenge
-#      -> returns a challenge AND the credential ids of every finger
-#         already enrolled on this device.
-#   2. The page first tries navigator.credentials.get() with those ids
-#      as allowCredentials. The platform authenticator can only produce
-#      a valid assertion for the credential that matches the physical
-#      finger actually placed on the sensor -- so success here means
-#      "this is a person we've already seen on this kiosk".
-#      -> POST the assertion to /api/fingerprint/authenticate.
-#   3. If step 2 fails (no matching credential -- a new person), the
-#      page falls back to navigator.credentials.create() to enroll a
-#      brand-new fingerprint.
-#      -> POST the attestation to /api/fingerprint/register.
-#
-# Either path ends with session['fingerprint_credential_id'] set, which
-# submit_feedback() uses to enforce one submission per fingerprint per
-# day, regardless of how many different people use this same device.
+# Each enrolled fingerprint has its own WebAuthn credential id, stored in
+# FingerprintRecord.credential_id. Flow:
+#   1. GET /api/fingerprint/challenge  -> challenge + known credential ids
+#   2. page tries navigator.credentials.get() with those ids
+#      -> POST /api/fingerprint/authenticate   (returning person)
+#   3. if no match, navigator.credentials.create()
+#      -> POST /api/fingerprint/register       (new person)
+# Either path sets session['fingerprint_credential_id'], which the
+# submit routes use to enforce one submission per fingerprint per day.
 # ----------------------------------------------------
 @app.route('/api/fingerprint/challenge')
 def fingerprint_challenge():
-    """Issues a fresh random challenge for the browser's WebAuthn call,
-    stashes it in the session so the verify step can confirm the same
-    challenge came back (prevents replay of an old/fake response), and
-    lists every fingerprint already enrolled on this kiosk so the page
-    can attempt to recognize a returning citizen before enrolling a new
-    one."""
     challenge = secrets.token_bytes(32)
     session['fp_challenge'] = base64.urlsafe_b64encode(challenge).decode().rstrip('=')
 
@@ -1592,19 +1983,16 @@ def fingerprint_challenge():
         # 'localhost' for local dev, or your real domain in production.
         # It will NOT work against a raw IP like 127.0.0.1.
         "rpId": request.host.split(':')[0],
-        "rpName": "Ethiopian Federal Police",
+        "rpName": UI_TEXT['en']['org_name'],
         "knownCredentialIds": known_credential_ids
     })
 
 
 @app.route('/api/fingerprint/authenticate', methods=['POST'])
 def authenticate_fingerprint():
-    """Verifies a WebAuthn 'get' (authentication) response against an
-    already-enrolled credential. A successful call here means the same
-    physical finger that registered this credential earlier is the one
-    on the sensor right now -- i.e. this is a returning citizen on this
-    kiosk, not a new one."""
+    """Verifies a WebAuthn 'get' response against an already-enrolled credential."""
     try:
+        lang = get_lang()
         data = request.get_json() or {}
         credential_id = data.get('credentialId')
         client_data_b64 = data.get('clientDataJSON')
@@ -1626,8 +2014,7 @@ def authenticate_fingerprint():
 
         auth_data = base64.urlsafe_b64decode(_b64pad(auth_data_b64))
         # Byte 32 of authenticatorData is the flags byte; bit 0x04 is the
-        # "User Verified" flag, set only when the platform authenticator
-        # (fingerprint/Face ID/PIN-fallback) actually confirmed the user.
+        # "User Verified" flag.
         user_verified = bool(len(auth_data) > 32 and (auth_data[32] & 0x04))
 
         if not user_verified:
@@ -1645,8 +2032,9 @@ def authenticate_fingerprint():
 
         return jsonify({
             "status": "success",
-            "message": "የጣት አሻራ ታውቋል! (Fingerprint recognized)",
-            "alreadySubmittedToday": _has_submitted_today(credential_id)
+            "message": msg('fp_recognized', lang),
+            "alreadySubmittedToday": _has_submitted_today(credential_id),
+            "limitMessage": msg('daily_limit', lang)
         }), 200
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
@@ -1655,11 +2043,9 @@ def authenticate_fingerprint():
 @app.route('/api/fingerprint/register', methods=['POST'])
 @app.route('/api/fingerprint/scan', methods=['POST'])  # legacy path, kept working
 def register_fingerprint():
-    """Registers a brand-new fingerprint (WebAuthn 'create' response).
-    The frontend only calls this after /api/fingerprint/authenticate has
-    failed to match any enrolled credential, so reaching here means this
-    is a person this kiosk hasn't seen before."""
+    """Registers a brand-new fingerprint (WebAuthn 'create' response)."""
     try:
+        lang = get_lang()
         data = request.get_json() or {}
         credential_id = data.get('credentialId')
         client_data_b64 = data.get('clientDataJSON')
@@ -1686,9 +2072,6 @@ def register_fingerprint():
             return jsonify({"status": "error", "message": "Biometric verification not confirmed"}), 400
 
         if FingerprintRecord.query.filter_by(credential_id=credential_id).first():
-            # Shouldn't normally happen (the frontend only registers after
-            # authenticate() already failed to find a match), but guards
-            # against a double-submit of the same create() response.
             return jsonify({"status": "error", "message": "This fingerprint is already registered"}), 409
 
         record = FingerprintRecord()
@@ -1706,7 +2089,7 @@ def register_fingerprint():
 
         return jsonify({
             "status": "success",
-            "message": "የጣት አሻራ ማረጋገጫ ተሳክቷል! (Fingerprint verified)",
+            "message": msg('fp_verified', lang),
             "alreadySubmittedToday": False
         }), 200
     except Exception as e:
@@ -1716,22 +2099,13 @@ def register_fingerprint():
 # ----------------------------------------------------
 # TEXT-TO-SPEECH (AI VOICE GUIDE)
 #
-# REWORK: the previous voice guide used each browser's own built-in
-# speechSynthesis API. That only works if the device itself has an
-# Amharic voice installed -- most desktop browsers do, but a lot of
-# Android/iOS phones simply don't, so the call silently produced no
-# sound. This generates the audio once server-side with OpenAI's TTS
-# model and caches the resulting file, so every device -- desktop or
-# mobile -- downloads and plays back the exact same pre-rendered audio
-# instead of depending on what's installed locally.
+# Audio is generated once server-side with OpenAI's TTS model and cached,
+# so every device plays the same pre-rendered audio.
 #
 # NOTE: OpenAI's TTS voices are optimized for English and are not an
-# officially documented Amharic voice. In practice this is usually good
-# enough for short guide phrases, but test your exact wording before
-# relying on it -- if pronunciation quality isn't good enough for your
-# use case, this same route can be pointed at a dedicated Amharic TTS
-# provider (e.g. an Amharic-specific voice API) instead; only the body
-# of _generate_tts_audio() below would need to change.
+# officially documented Amharic voice. Test your exact wording; if the
+# pronunciation isn't good enough, only _generate_tts_audio() needs to
+# change to call a dedicated Amharic TTS provider.
 # ----------------------------------------------------
 TTS_VOICE_BY_LANG = {
     'am': 'alloy',
@@ -1740,8 +2114,6 @@ TTS_VOICE_BY_LANG = {
 
 
 def _tts_cache_path(text, lang):
-    """Deterministic cache filename for a given (text, lang) pair, so
-    the same phrase is only ever generated once."""
     cache_key = hashlib.sha256(f"{lang}:{text}".encode('utf-8')).hexdigest()
     return os.path.join(TTS_CACHE_DIR, f"{cache_key}.mp3"), cache_key
 
@@ -1757,21 +2129,9 @@ def _generate_tts_audio(text, voice, file_path):
         f.write(audio_response.content)
 
 
-# ----------------------------------------------------
-# AUTOMATIC VOICE-GUIDE PHRASES (the "ATM-style" walkthrough)
-#
-# Each key below is a *page*, not free text -- the frontend never sends
-# arbitrary text here, it just asks "play the guide for this page, in
-# this language" via /api/voice-guide/<page_key>?lang=am|en. Amharic
-# (`am`) is always the default if no ?lang is passed, matching "runs
-# automatically in Amharic first, like an ATM"; once a citizen picks
-# English on the language screen, the page should append ?lang=en to
-# every subsequent guide call so the rest of the walkthrough continues
-# in that language.
-#
-# Add one entry per page/step you want narrated, then call
-# /api/voice-guide/<that_key> from that page's template.
-# ----------------------------------------------------
+# Each key is a *page*, not free text: the frontend asks
+# /api/voice-guide/<page_key>?lang=am|en. Without ?lang the language the
+# citizen already picked (session) is used, Amharic first.
 GUIDE_PHRASES = {
     'fingerprint_intro': {
         'am': 'እንኳን ደህና መጡ ወደ የኢትዮጵያ ፌዴራል ፖሊስ የደንበኞች አስተያየት ስርዓት። እባክዎ የጣት አሻራዎን በስክሪኑ ላይ ያድርጉ።',
@@ -1782,12 +2142,16 @@ GUIDE_PHRASES = {
         'en': 'Please select your preferred language, Amharic or English.'
     },
     'services_intro': {
-        'am': 'እባክዎ አስተያየት መስጠት የሚፈልጉበትን አገልግሎት ይምረጡ።',
-        'en': 'Please select the service you would like to give feedback about.'
+        'am': 'እባክዎ አስተያየት መስጠት የሚፈልጉበትን አገልግሎት ይምረጡ። የሚፈልጉትን አገልግሎት ካላገኙ፣ ከታች ባለው ሳጥን ውስጥ ይጻፉ።',
+        'en': 'Please select the service you would like to give feedback about. If you cannot find it, write it in the box below.'
     },
     'feedback_intro': {
         'am': 'እባክዎ ደረጃዎን ይምረጡ እና አስተያየትዎን ይተይቡ ወይም በድምጽ ይቅዱ።',
         'en': 'Please choose your rating, then type or record your feedback.'
+    },
+    'limit_reached': {
+        'am': 'ዛሬ አስተያየት አስገብተዋል። እባክዎ ነገ ይሞክሩ።',
+        'en': 'You have already submitted feedback today. Please try again tomorrow.'
     },
     'thank_you': {
         'am': 'አገልግሎቱን ስለተጠቀሙ እናመሰግናለን!',
@@ -1798,12 +2162,8 @@ GUIDE_PHRASES = {
 
 @app.route('/api/voice-guide/<page_key>')
 def voice_guide(page_key):
-    """Serves the pre-written guide narration for one page/step, in the
-    requested language (Amharic by default). Cached the same way as
-    /api/tts below, so each phrase is only synthesized once."""
-    lang = (request.args.get('lang') or 'am').strip().lower()
-    if lang not in ('am', 'en'):
-        lang = 'am'
+    """Serves the pre-written guide narration for one page/step."""
+    lang = get_lang()
 
     phrase_set = GUIDE_PHRASES.get(page_key)
     if not phrase_set:
@@ -1827,16 +2187,9 @@ def voice_guide(page_key):
 
 @app.route('/api/tts')
 def text_to_speech():
-    """?text=<guide phrase>&lang=am|en -> audio/mpeg.
-
-    Generates the audio on first request and serves the cached file on
-    every request after that, so repeat visits (and every other device
-    asking for the same phrase) don't re-hit the API. Kept alongside
-    /api/voice-guide for any free-text TTS you still need elsewhere;
-    prefer /api/voice-guide for the fixed per-page walkthrough narration.
-    """
+    """?text=<guide phrase>&lang=am|en -> audio/mpeg (cached)."""
     text = (request.args.get('text') or '').strip()
-    lang = (request.args.get('lang') or 'am').strip().lower()
+    lang = get_lang()
 
     if not text:
         return jsonify({"status": "error", "message": "No text provided"}), 400
@@ -1864,10 +2217,8 @@ def text_to_speech():
 
 @app.route('/api/tts/warm', methods=['POST'])
 def warm_tts_cache():
-    """Optional: pre-generate audio for a batch of guide phrases (e.g. at
-    deploy time) so the *first* citizen to hit each page isn't the one
-    who has to wait on the OpenAI call. Body: {"phrases": [{"text": "...",
-    "lang": "am"}, ...]}."""
+    """Optional: pre-generate audio for a batch of guide phrases.
+    Body: {"phrases": [{"text": "...", "lang": "am"}, ...]}."""
     data = request.get_json() or {}
     phrases = data.get('phrases', [])
     generated, failed = [], []
@@ -1895,60 +2246,44 @@ def warm_tts_cache():
 # ----------------------------------------------------
 # FEEDBACK SUBMIT / UNREAD ROUTES
 # ----------------------------------------------------
-def _read_uploaded_audio():
-    """Pulls the recorded voice-feedback clip out of a multipart
-    /submit-feedback POST, if one was attached (the recorder script
-    posts it as FormData field 'audio'). Returns (bytes, filename,
-    mimetype) or (None, None, None) if no clip was sent."""
-    audio_file = request.files.get('audio')
-    if not audio_file or not audio_file.filename:
-        return None, None, None
-    audio_bytes = audio_file.read()
-    if not audio_bytes:
-        return None, None, None
-    return audio_bytes, audio_file.filename, (audio_file.mimetype or 'audio/webm')
-
-
 @app.route('/submit-feedback', methods=['POST'])
 @app.route('/api/submit-feedback', methods=['POST'])
 @app.route('/submit_feedback', methods=['POST'])
 def submit_feedback():
     try:
-        # REWORK: this used to cap submissions at 3 per browser session
-        # (session['feedback_count']). That's easy to bypass (clear
-        # cookies, use a private tab) and doesn't match "one feedback per
-        # person per day, many people per kiosk". It's now gated on the
-        # fingerprint identity established by the /api/fingerprint/*
-        # routes above: no fingerprint scanned yet -> can't submit; this
-        # exact fingerprint already submitted today -> can't submit again
-        # until tomorrow. A different finger on the same device is a
-        # different person and is free to submit.
+        lang = get_lang()
+        is_json = bool(request.content_type and 'application/json' in request.content_type)
+
+        # One feedback per person per day, many people per kiosk:
+        # no fingerprint scanned -> can't submit; this fingerprint already
+        # submitted today -> can't submit again until tomorrow.
         fingerprint_credential_id = session.get('fingerprint_credential_id')
 
         if not fingerprint_credential_id:
-            message = ("Please scan your fingerprint before submitting feedback. / "
-                       "እባክዎ አስተያየት ከማስገባትዎ በፊት የጣት አሻራዎን ያስገቡ።")
-            if request.content_type and 'application/json' in request.content_type:
+            message = msg('fp_required', lang)
+            if is_json:
                 return jsonify({"status": "error", "message": message}), 403
             return redirect(url_for('fingerprint'))
 
         if _has_submitted_today(fingerprint_credential_id):
-            message = ("You have already submitted feedback today with this fingerprint. "
-                       "Please try again tomorrow. / ዛሬ በዚህ የጣት አሻራ አስተያየት አስገብተዋል፤ "
-                       "እባክዎ ነገ ይሞክሩ።")
-            if request.content_type and 'application/json' in request.content_type:
-                return jsonify({"status": "error", "message": message}), 403
-            return redirect(url_for('thank_you_page', message='limit'))
+            message = msg('daily_limit', lang)
+            if is_json:
+                return jsonify({"status": "error", "limit": True, "message": message}), 403
+            return redirect(url_for('thank_you_page', message='limit', lang=lang))
 
         # Handle both JSON API requests and standard form submissions
-        # (the voice recorder posts multipart/form-data, which lands here
-        # too -- request.form has the text fields, request.files has the
-        # audio clip).
-        if request.content_type and 'application/json' in request.content_type:
+        # (the voice recorder posts multipart/form-data).
+        if is_json:
             data = request.get_json()
             if not data:
                 return jsonify({"status": "error", "message": "No data received"}), 400
 
+            body_lang = str(data.get('lang') or '').strip().lower()
+            if body_lang in SUPPORTED_LANGS:
+                lang = body_lang
+                session['lang'] = lang
+
+            source = data
             raw_service = data.get('service') or data.get('category') or data.get('service_name', '')
             unlisted_service_text = (
                 data.get('unlisted_service') or
@@ -1957,9 +2292,10 @@ def submit_feedback():
                 ''
             ).strip()
             rating = data.get('rating', '😊')
-            comment = data.get('comment', 'No comment provided.')
+            comment = (data.get('comment', 'No comment provided.') or '').strip()
             audio_status = data.get('audio_status', 'No audio recorded')
-            client_timestamp = data.get('timestamp')
+            sub_service_raw = data.get('sub_service', 'general_service')
+            custom_service_raw = data.get('custom_service')
         else:
             raw_service = request.form.get('service') or request.form.get('category') or request.form.get('service_name', '')
             unlisted_service_text = (
@@ -1971,7 +2307,8 @@ def submit_feedback():
             rating = request.form.get('rating', '😊')
             comment = request.form.get('comment', 'No comment provided.').strip()
             audio_status = request.form.get('audio_status', 'No audio recorded')
-            client_timestamp = request.form.get('timestamp')
+            sub_service_raw = request.form.get('sub_service', 'general_service')
+            custom_service_raw = request.form.get('custom_service')
 
         # Handle unlisted service text integration
         if unlisted_service_text:
@@ -1983,39 +2320,36 @@ def submit_feedback():
         if not comment:
             comment = "No comment provided."
 
-        if str(raw_service).strip().lower() in ['other', 'additional_request', '']:
+        service_lower = str(raw_service).strip().lower()
+
+        # Only genuine unlisted requests go to 'additional_request'. The real
+        # "other" category (General Support & Admin) stays a normal service
+        # unless the citizen actually typed an unlisted service.
+        if service_lower in ('additional_request', '') or (service_lower == 'other' and unlisted_service_text):
             url_service = 'additional_request'
-            sub_service = unlisted_service_text or (data.get('custom_service') if 'data' in locals() and data else request.form.get('custom_service')) or 'unlisted_comment'
+            sub_service = unlisted_service_text or custom_service_raw or 'unlisted_comment'
         else:
-            url_service = str(raw_service).strip().lower()
-            sub_service = (data.get('sub_service', 'general_service') if 'data' in locals() and data else request.form.get('sub_service', 'general_service'))
+            url_service = service_lower
+            sub_service = sub_service_raw or 'general_service'
 
         is_blocked, block_reason, flagged_categories = evaluate_comment_safety(comment)
         if is_blocked:
             if block_reason == 'moderation':
-                # A real threat/hate/violence flag, not just a bad word --
-                # log it so admin staff can actually review the attempt.
+                # A real threat/hate/violence flag -- log it so staff can review.
                 log_admin_action(
                     'SYSTEM_ALERT',
                     f"Blocked a feedback submission for toxic/threatening content. "
                     f"Categories: {', '.join(flagged_categories)}. Comment: {comment[:200]}"
                 )
-                warning_message = (
-                    "⚠️ Your message was automatically blocked because it appears to contain "
-                    "threatening, violent, or hateful language. This submission has not been saved. / "
-                    "⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስለሌለው ራስ-ሰር ታግዷል፤ አልተላከም።"
-                )
+                warning_message = msg('blocked_threat', lang)
             else:
                 log_admin_action(
                     'SYSTEM_ALERT',
                     f"Blocked a feedback submission for profane language: {comment[:200]}"
                 )
-                warning_message = (
-                    "ያልተገባ ቃል ተገኝቷል። እባክዎን በትህትና ያስቀምጡ። / "
-                    "Inappropriate language detected. Please keep your feedback respectful."
-                )
+                warning_message = msg('blocked_profanity', lang)
 
-            if request.content_type and 'application/json' in request.content_type:
+            if is_json:
                 return jsonify({
                     "status": "error",
                     "blocked": True,
@@ -2023,17 +2357,9 @@ def submit_feedback():
                     "message": warning_message
                 }), 403
 
-            # FIX: previously redirected to admin_login. Send the citizen
-            # back to the form they came from (or the feedback page as a
-            # fallback) so they can edit and resubmit.
-            return redirect(request.referrer or url_for('feedback'))
-
-        parsed_ts = datetime.utcnow()
-        if client_timestamp:
-            try:
-                parsed_ts = datetime.strptime(str(client_timestamp).split('.')[0], '%Y-%m-%d %H:%M:%S')
-            except ValueError:
-                pass
+            # Send the citizen back to the form so they can edit and resubmit.
+            flash(warning_message or 'Your submission was blocked.', 'error')
+            return redirect(request.referrer or url_for('feedback', lang=lang))
 
         new_fb = Feedback()
         new_fb.service_name = str(url_service)
@@ -2043,11 +2369,10 @@ def submit_feedback():
         new_fb.audio_status = str(audio_status)
         new_fb.is_read = False
         new_fb.fingerprint_credential_id = fingerprint_credential_id
-        new_fb.timestamp = parsed_ts
+        # Always server time: the client's clock must not be able to move a
+        # submission to another day and slip past the one-per-day rule.
+        new_fb.timestamp = datetime.utcnow()
 
-        # Persist the actual recorded clip (if the recorder attached one)
-        # so it can be played back from the admin dashboard / reports,
-        # instead of being thrown away after transcription like before.
         audio_bytes, audio_filename, audio_mimetype = _read_uploaded_audio()
         if audio_bytes:
             new_fb.audio_data = audio_bytes
@@ -2059,24 +2384,18 @@ def submit_feedback():
         db.session.add(new_fb)
         db.session.commit()
 
-        # This fingerprint has now used up today's submission. Clear it
-        # from the session so the *next* citizen at this kiosk is forced
-        # through a fresh fingerprint scan rather than inheriting the
-        # previous person's identity.
+        # This fingerprint has used today's submission. Clear it so the
+        # next citizen at this kiosk must scan their own finger.
         session.pop('fingerprint_credential_id', None)
 
-        if request.content_type and 'application/json' in request.content_type:
-            exact_user_message = "መልእክቱ ተልኳል አገልግሎቱን ስለተጠቀሙ እናመሰግናለን!!!"
+        if is_json:
             return jsonify({
                 "status": "success",
-                "successTitle": "እናመሰግናለን! 😊",
-                "message": exact_user_message
+                "successTitle": msg('success_title', lang),
+                "message": msg('success_msg', lang)
             })
 
-        # FIX: previously fell through to admin_dashboard (which then
-        # bounced to admin_login because the citizen isn't an admin).
-        # Now sends them to the actual thank-you page.
-        return redirect(url_for('thank_you_page'))
+        return redirect(url_for('thank_you_page', lang=lang))
 
     except Exception as e:
         db.session.rollback()
@@ -2109,19 +2428,9 @@ def admin_notifications():
         for fb in notifications:
             fb.is_read = True
 
-    service_map = {
-        "crime_investigation_complaints": "Crime Investigation & Complaints",
-        "education_training": "Education & Training",
-        "it_help_desk": "IT Help Desk",
-        "medical_services": "Medical Services",
-        "human_resources": "Human Resources",
-        "logistics_fleet": "Logistics & Fleet",
-        "general_support_admin": "General Support & Admin",
-        "police_clearance_records": "Police Clearance & Records",
-        "additional_request": "Unlisted Service Request"
-    }
+    service_map = get_service_map(include_additional=True)
 
-    sub_service_map = get_sub_service_map() if 'get_sub_service_map' in globals() else {}
+    sub_service_map = get_sub_service_map()
 
     return render_template(
         'admin_notifications.html',
@@ -2142,28 +2451,22 @@ def api_unread_count():
 
 @app.route('/api/comment', methods=['POST'])
 def post_comment():
-    data = request.get_json()
+    data = request.get_json() or {}
     user_comment = data.get('comment', '')
 
-    # 1. Run OpenAI Moderation check using the modern client
-    moderation_response = client.moderations.create(input=user_comment)
-    output = moderation_response.results[0]
-
-    if output.flagged:
-        # Terminates/rejects the comment right here
+    is_blocked, _reason, _cats = evaluate_comment_safety(user_comment)
+    if is_blocked:
         return jsonify({
             "error": "Your comment contains content that violates our community guidelines."
         }), 400
 
-    # 2. Save clean comment to database...
+    # Save clean comment to database...
     return jsonify({"success": "Comment posted successfully!"}), 200
 
 
 @app.route('/api/notifications/unread-count')
 def api_notifications_unread_count():
-    """Scoped unread count for the logged-in admin's notification bell.
-    Unlike /api/unread-count (system-wide), this respects each admin's
-    department scope, same as the dashboard and notifications page."""
+    """Scoped unread count for the logged-in admin's notification bell."""
     logged_in_admin = session.get('admin_user')
     admin_credentials = get_admin_credentials()
     if not logged_in_admin or logged_in_admin not in admin_credentials:
@@ -2228,13 +2531,15 @@ def admin_dashboard():
     current_filter = request.args.get('service', 'all')
     search_query = request.args.get('search', '').strip()
 
-    service_map = get_service_map()
+    # Admins (unlike citizens) DO see the "additional_request" folder so
+    # unlisted requests can still be read and handled.
+    service_map = get_service_map(include_additional=True)
     sub_service_map = get_sub_service_map()
     service_key_by_name = {
         str(name).strip().lower(): key for key, name in service_map.items()
     }
 
-    # Every record this admin is allowed to see at all (used for totals, charts, and counts)
+    # Every record this admin is allowed to see at all (totals, charts, counts)
     scoped_records = get_filtered_feedbacks(admin_type, assigned_service, assigned_sub)
 
     # Records after filters/search
@@ -2253,7 +2558,29 @@ def admin_dashboard():
         service_map[key]: count for key, count in service_counts.items() if count > 0
     }
 
-    ai_insights = build_ai_insights(scoped_records) if 'build_ai_insights' in globals() else None
+    # Which single service (if any) is being viewed? When there is one, the
+    # template prints its name once above the table and the second column
+    # lists only sub-service names.
+    service_filter_arg = (request.args.get('service_filter') or '').strip().lower()
+    folder_arg = (request.args.get('service') or '').strip().lower()
+    if admin_type in ('service', 'sub_service'):
+        selected_service_key = str(assigned_service).strip().lower()
+    elif service_filter_arg and service_filter_arg != 'all':
+        selected_service_key = service_filter_arg
+    elif folder_arg and folder_arg != 'all':
+        selected_service_key = folder_arg
+    else:
+        selected_service_key = ''
+
+    if selected_service_key in service_key_by_name:
+        selected_service_key = service_key_by_name[selected_service_key]
+
+    selected_service_name = (
+        service_map.get(selected_service_key, selected_service_key.replace('_', ' ').title())
+        if selected_service_key else ''
+    )
+
+    ai_insights = build_ai_insights(scoped_records)
     unread_notifications_count = sum(1 for fb in scoped_records if not fb.is_read)
 
     return render_template(
@@ -2267,6 +2594,8 @@ def admin_dashboard():
         service_map=service_map,
         sub_service_map=sub_service_map,
         current_filter=current_filter,
+        selected_service_key=selected_service_key,
+        selected_service_name=selected_service_name,
         search_query=search_query,
         total_feedbacks_count=total_feedbacks_count,
         service_counts=service_counts,
@@ -2298,15 +2627,14 @@ def manage_unlisted_services():
             if official_service_name:
                 service_key = official_service_name.strip().lower().replace(' ', '_')
                 existing_service = Service.query.filter_by(service_key=service_key).first()
-                if not existing_service:
+                if not existing_service and service_key not in HIDDEN_CATEGORY_KEYS:
                     new_service = Service()
                     new_service.service_key = service_key
                     new_service.service_name = official_service_name
                     db.session.add(new_service)
 
             db.session.commit()
-            if 'flash' in globals():
-                flash('Service successfully added to the active list!', 'success')
+            flash('Service successfully added to the active list!', 'success')
         except Exception as e:
             db.session.rollback()
             print("ERROR ADDING SERVICE:", str(e))
@@ -2327,9 +2655,8 @@ def admin_audit_logs():
     admin_info = admin_credentials[logged_in_admin]
     is_general_admin = (admin_info['type'] == 'general')
 
-    # General admin sees the full system-wide log, pulled straight from
-    # Postgres; scoped admins only see their own activity ("My Activity
-    # Audit Trail").
+    # General admin sees the full system-wide log; scoped admins only
+    # see their own activity ("My Activity Audit Trail").
     logs_query = AuditLog.query
     if not is_general_admin:
         logs_query = logs_query.filter(AuditLog.admin_user == logged_in_admin)
@@ -2370,7 +2697,9 @@ def admin_settings():
         elif action == 'add_service' and is_general:
             service_key = request.form.get('service_key', '').strip().lower().replace(' ', '_')
             service_name = request.form.get('service_name', '').strip()
-            if service_key and service_name:
+            if service_key in HIDDEN_CATEGORY_KEYS:
+                error = "This key is reserved for unlisted requests and can't be a service category."
+            elif service_key and service_name:
                 existing = Service.query.filter_by(service_key=service_key).first()
                 if not existing:
                     new_service = Service()
@@ -2417,7 +2746,7 @@ def admin_settings():
         elif action == 'delete_sub_service' and is_general:
             message = "Sub-service deleted successfully."
 
-    services = Service.query.all()
+    services = [s for s in Service.query.all() if s.service_key not in HIDDEN_CATEGORY_KEYS]
     service_map = {s.service_key: s.service_name for s in services}
 
     return render_template(
@@ -2447,9 +2776,8 @@ def export_feedbacks(format_type):
     records = get_filtered_feedbacks(admin_info['type'], admin_info['service'], admin_info['sub_service'])
     log_admin_action(logged_in_admin, f"Exported feedback report in {format_type.upper()} format.")
 
-    # Absolute base URL (e.g. "https://federal-police-feedback.vercel.app")
-    # so the "Play Recording" links embedded in Excel/Word/PDF work when
-    # the file is opened later, outside of this request.
+    # Absolute base URL so the "Play Recording" links embedded in
+    # Excel/Word/PDF work when the file is opened later.
     base_url = request.host_url.rstrip('/')
 
     if format_type == 'excel':
@@ -2480,11 +2808,334 @@ def export_feedbacks(format_type):
     return "Invalid export format requested.", 400
 
 
+# ----------------------------------------------------
+# SHARE REPORT BY EMAIL / TELEGRAM
+#
+# The browser only tells the server WHICH report (format + the same
+# filters that are in the dashboard URL) and WHO to send it to. The
+# server rebuilds the report itself, so nobody can use this route to
+# send arbitrary files.
+#
+# Settings go in your .env file:
+#   SMTP_HOST=smtp.gmail.com
+#   SMTP_PORT=587
+#   SMTP_USER=youraddress@gmail.com
+#   SMTP_PASSWORD=your-16-letter-app-password
+#   SMTP_FROM=youraddress@gmail.com        (optional)
+#   TELEGRAM_BOT_TOKEN=123456:ABC...       (from @BotFather)
+#   TELEGRAM_DEFAULT_CHAT_ID=123456789     (optional)
+# WhatsApp is handled in the browser (share menu / wa.me), no key needed.
+# ----------------------------------------------------
+REPORT_FORMATS = {
+    'excel': ('xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    'word': ('docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    'pdf': ('pdf', 'application/pdf'),
+}
+EMAIL_PATTERN = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+TELEGRAM_TARGET_PATTERN = re.compile(r'^(-?\d{5,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$')
+
+
+def build_report_file(format_type, records, base_url=""):
+    """Returns (bytes, filename, mimetype) for an excel / word / pdf report."""
+    extension, mimetype = REPORT_FORMATS[format_type]
+    if format_type == 'excel':
+        buffer = generate_excel_report(records, base_url)
+    elif format_type == 'word':
+        buffer = generate_word_report(records, base_url)
+    else:
+        buffer = generate_pdf_report(records, base_url)
+    filename = f"police_feedback_report_{datetime.now().strftime('%Y%m%d')}.{extension}"
+    return buffer.getvalue(), filename, mimetype
+
+
+def send_report_email(to_email, file_bytes, filename, mimetype, subject, body):
+    host = os.getenv('SMTP_HOST')
+    user = os.getenv('SMTP_USER')
+    password = os.getenv('SMTP_PASSWORD')
+    port = int(os.getenv('SMTP_PORT', '587'))
+    sender = os.getenv('SMTP_FROM') or user
+
+    if not (host and user and password):
+        raise RuntimeError(
+            "Email is not set up yet. Add SMTP_HOST, SMTP_USER and SMTP_PASSWORD to your .env file, then restart the app."
+        )
+
+    message = EmailMessage()
+    message['Subject'] = subject
+    message['From'] = sender
+    message['To'] = to_email
+    message.set_content(body)
+    maintype, subtype = mimetype.split('/', 1)
+    message.add_attachment(file_bytes, maintype=maintype, subtype=subtype, filename=filename)
+
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=30, context=ssl.create_default_context()) as server:
+            server.login(user, password)
+            server.send_message(message)
+    else:
+        with smtplib.SMTP(host, port, timeout=30) as server:
+            server.starttls(context=ssl.create_default_context())
+            server.login(user, password)
+            server.send_message(message)
+
+
+def _telegram_chats_file():
+    return os.path.join(TTS_CACHE_DIR, 'telegram_chats.json')
+
+
+def _load_telegram_chats():
+    try:
+        with open(_telegram_chats_file(), 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def telegram_lookup_chat(username):
+    """A bot can only message people who pressed Start on it, and needs their
+    numeric chat id. Telegram tells the bot that id (together with the
+    person's @username) when they press Start, so we read it from the bot's
+    recent updates and remember it. Returns the chat id or None."""
+    token = os.getenv('TELEGRAM_BOT_TOKEN')
+    wanted = username.lstrip('@').lower()
+    chats = _load_telegram_chats()
+
+    if token:
+        try:
+            result = httpx.get(
+                f"https://api.telegram.org/bot{token}/getUpdates",
+                params={'limit': 100}, timeout=20
+            ).json()
+            changed = False
+            for update in result.get('result', []):
+                for key in ('message', 'edited_message', 'my_chat_member'):
+                    chat = (update.get(key) or {}).get('chat') or {}
+                    if chat.get('type') == 'private' and chat.get('username'):
+                        name = chat['username'].lower()
+                        if chats.get(name) != chat['id']:
+                            chats[name] = chat['id']
+                            changed = True
+            if changed:
+                try:
+                    with open(_telegram_chats_file(), 'w', encoding='utf-8') as f:
+                        json.dump(chats, f)
+                except OSError:
+                    pass
+        except Exception as e:
+            print("TELEGRAM LOOKUP ERROR:", repr(e))
+
+    return chats.get(wanted)
+
+
+def send_report_telegram(chat_id, file_bytes, filename, mimetype, caption, display_name=None):
+    token = os.getenv('TELEGRAM_BOT_TOKEN')
+    if not token:
+        raise RuntimeError(
+            "Telegram is not set up yet. Add TELEGRAM_BOT_TOKEN (from @BotFather) to your .env file, then restart the app."
+        )
+
+    response = httpx.post(
+        f"https://api.telegram.org/bot{token}/sendDocument",
+        data={'chat_id': chat_id, 'caption': caption[:1000]},
+        files={'document': (filename, file_bytes, mimetype)},
+        timeout=60,
+    )
+    try:
+        result = response.json()
+    except ValueError:
+        raise RuntimeError("Telegram returned an unreadable answer.")
+
+    if not result.get('ok'):
+        description = result.get('description', 'Telegram refused the message.')
+        if 'chat not found' in description.lower():
+            who = display_name or str(chat_id)
+            description = (f"Telegram cannot find {who}. Ask them to open your bot and press Start, "
+                           "then try again (or use their numeric chat ID).")
+        raise RuntimeError(description)
+
+
+@app.route('/admin/share/status')
+def share_status():
+    """Tells the share window which channels are already set up in .env."""
+    logged_in_admin = session.get('admin_user')
+    if not logged_in_admin or logged_in_admin not in get_admin_credentials():
+        return jsonify({"email": False, "telegram": False}), 401
+    return jsonify({
+        "email": bool(os.getenv('SMTP_HOST') and os.getenv('SMTP_USER') and os.getenv('SMTP_PASSWORD')),
+        "telegram": bool(os.getenv('TELEGRAM_BOT_TOKEN')),
+    })
+
+
+ENV_FILE_PATH = os.path.join(BASE_DIR, '.env')
+TELEGRAM_TOKEN_PATTERN = re.compile(r'^\d{6,12}:[A-Za-z0-9_-]{30,}$')
+
+
+def _write_env_values(values):
+    """Adds or updates KEY=value lines in the .env file. Returns True when the
+    file could be written (it can't on a read-only host such as Vercel)."""
+    try:
+        try:
+            with open(ENV_FILE_PATH, 'r', encoding='utf-8') as f:
+                lines = f.read().splitlines()
+        except FileNotFoundError:
+            lines = []
+
+        remaining = dict(values)
+        for index, line in enumerate(lines):
+            match = re.match(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=', line)
+            if match and match.group(1) in remaining:
+                key = match.group(1)
+                lines[index] = f"{key}={remaining.pop(key)}"
+        for key, value in remaining.items():
+            lines.append(f"{key}={value}")
+
+        with open(ENV_FILE_PATH, 'w', encoding='utf-8', newline='\n') as f:
+            f.write('\n'.join(lines) + '\n')
+        return True
+    except OSError as e:
+        print("ENV WRITE ERROR:", repr(e))
+        return False
+
+
+@app.route('/admin/share/setup', methods=['POST'])
+def share_setup():
+    """Saves + tests the Gmail / Telegram settings from the share window,
+    so nothing has to be typed into the .env file by hand."""
+    logged_in_admin = session.get('admin_user')
+    admin_credentials = get_admin_credentials()
+    if not logged_in_admin or logged_in_admin not in admin_credentials:
+        return jsonify({"success": False, "error": "Please log in again."}), 401
+    if admin_credentials[logged_in_admin]['type'] != 'general':
+        return jsonify({"success": False, "error": "Only the General Admin can change these settings."}), 403
+
+    data = request.get_json(silent=True) or {}
+    channel = str(data.get('channel') or '')
+    values = {}
+
+    if channel == 'email':
+        user = str(data.get('smtp_user') or '').strip()
+        password = re.sub(r'\s+', '', str(data.get('smtp_password') or ''))  # Google shows it with spaces
+        if not EMAIL_PATTERN.match(user):
+            return jsonify({"success": False, "error": "Enter your Gmail address."}), 400
+        if not user.lower().endswith(('@gmail.com', '@googlemail.com')):
+            return jsonify({"success": False, "error": "This form supports Gmail addresses. For another provider add the SMTP_* lines to .env."}), 400
+        if len(password) < 12:
+            return jsonify({"success": False, "error": "Paste the 16-letter App Password (not your normal Gmail password)."}), 400
+
+        try:
+            with smtplib.SMTP('smtp.gmail.com', 587, timeout=20) as server:
+                server.starttls(context=ssl.create_default_context())
+                server.login(user, password)
+        except smtplib.SMTPAuthenticationError:
+            return jsonify({"success": False, "error": "Gmail refused this address / password. Turn on 2-Step Verification, create a new App Password and paste its 16 letters."}), 400
+        except (OSError, smtplib.SMTPException) as e:
+            print("SMTP TEST ERROR:", repr(e))
+            return jsonify({"success": False, "error": "Could not reach Gmail. Check the internet connection and try again."}), 502
+
+        values = {'SMTP_HOST': 'smtp.gmail.com', 'SMTP_PORT': '587', 'SMTP_USER': user, 'SMTP_PASSWORD': password}
+        success_message = "Gmail connected. Reports are now sent with the file attached."
+
+    elif channel == 'telegram':
+        token = str(data.get('bot_token') or '').strip()
+        if not TELEGRAM_TOKEN_PATTERN.match(token):
+            return jsonify({"success": False, "error": "That does not look like a bot token. It looks like 123456789:ABC... (copy it from @BotFather)."}), 400
+        try:
+            result = httpx.get(f"https://api.telegram.org/bot{token}/getMe", timeout=20).json()
+        except Exception as e:
+            print("TELEGRAM TEST ERROR:", repr(e))
+            return jsonify({"success": False, "error": "Could not reach Telegram. Check the internet connection and try again."}), 502
+        if not result.get('ok'):
+            return jsonify({"success": False, "error": "Telegram does not accept this token. Copy it again from @BotFather."}), 400
+
+        bot_username = (result.get('result') or {}).get('username', 'your_bot')
+        values = {'TELEGRAM_BOT_TOKEN': token}
+        success_message = (f"Bot @{bot_username} connected. Each receiver must open t.me/{bot_username} "
+                           "and press Start once, then type their @username in the Telegram box.")
+    else:
+        return jsonify({"success": False, "error": "Unknown setting."}), 400
+
+    for key, value in values.items():
+        os.environ[key] = value          # works immediately, no restart needed
+    if not _write_env_values(values):
+        success_message += " (The .env file could not be written, so this works only until the app restarts.)"
+
+    log_admin_action(logged_in_admin, f"Updated {channel} sharing settings.")
+    return jsonify({"success": True, "message": success_message})
+
+
+@app.route('/admin/share/<channel>', methods=['POST'])
+def share_report(channel):
+    logged_in_admin = session.get('admin_user')
+    admin_credentials = get_admin_credentials()
+    if not logged_in_admin or logged_in_admin not in admin_credentials:
+        return jsonify({"success": False, "error": "Please log in again."}), 401
+
+    if channel not in ('email', 'telegram'):
+        return jsonify({"success": False, "error": "Unknown sharing channel."}), 404
+
+    report_format = (request.args.get('report_format') or 'excel').lower()
+    if report_format not in REPORT_FORMATS:
+        return jsonify({"success": False, "error": "Unknown report format."}), 400
+
+    data = request.get_json(silent=True) or {}
+
+    # Validate the recipient before doing any heavy work.
+    if channel == 'email':
+        target = str(data.get('to') or '').strip()
+        if not EMAIL_PATTERN.match(target):
+            return jsonify({"success": False, "error": "Please enter a valid email address."}), 400
+    else:
+        target = str(data.get('chat_id') or '').strip() or os.getenv('TELEGRAM_DEFAULT_CHAT_ID', '').strip()
+        if not target:
+            return jsonify({"success": False, "error": "Enter a Telegram chat ID or @channel name."}), 400
+        if not TELEGRAM_TARGET_PATTERN.match(target):
+            return jsonify({
+                "success": False,
+                "error": "Use the numeric chat ID (e.g. 123456789) or a @channel name."
+            }), 400
+
+    # A personal @username is turned into the numeric chat id the bot learned
+    # when that person pressed Start. Channels (@channelname) are used as they are.
+    telegram_chat = target
+    if channel == 'telegram' and target.startswith('@'):
+        telegram_chat = telegram_lookup_chat(target) or target
+
+    admin_info = admin_credentials[logged_in_admin]
+    records = get_filtered_feedbacks(admin_info['type'], admin_info['service'], admin_info['sub_service'])
+    base_url = request.host_url.rstrip('/')
+
+    try:
+        file_bytes, filename, mimetype = build_report_file(report_format, records, base_url)
+        generated = format_dual_datetime_text(datetime.utcnow(), sep=" | ")
+        summary = (
+            f"Ethiopian Federal Police - Feedback Report\n"
+            f"Records: {len(records)}\n"
+            f"Generated: {generated}"
+        )
+
+        if channel == 'email':
+            send_report_email(
+                target, file_bytes, filename, mimetype,
+                subject="Ethiopian Federal Police - Feedback Report",
+                body=summary + "\n\nThe report is attached."
+            )
+        else:
+            send_report_telegram(telegram_chat, file_bytes, filename, mimetype, summary, display_name=target)
+
+    except RuntimeError as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception as e:
+        print(f"SHARE REPORT ERROR ({channel}):", repr(e))
+        traceback.print_exc()
+        return jsonify({"success": False, "error": "Sending failed. Check the settings in your .env file and the terminal for details."}), 502
+
+    log_admin_action(logged_in_admin, f"Sent {report_format.upper()} report via {channel} to {target}.")
+    return jsonify({"success": True, "message": f"Report sent via {channel.title()} to {target}."})
+
+
 @app.route('/admin/audio/<int:fb_id>')
 def admin_play_audio(fb_id):
-    """Streams back the citizen's recorded voice-feedback clip so it can
-    be played from the admin dashboard, the notifications page, or a
-    'Play Recording' link in an exported Excel/Word/PDF report."""
+    """Streams back the citizen's recorded voice-feedback clip."""
     logged_in_admin = session.get('admin_user')
     admin_credentials = get_admin_credentials()
     if not logged_in_admin or logged_in_admin not in admin_credentials:
@@ -2536,6 +3187,28 @@ def delete_feedback(fb_id):
 @app.route('/health')
 def health_check():
     return "OK", 200
+
+
+@app.route('/health/check')
+def health_check_detail():
+    """Open https://<your-site>/health/check to test the two things that break
+    on Vercel. Reload the page: session_visits must go 1, 2, 3 ... (if it stays
+    at 1 the session cookie is not being kept). database must say "ok"."""
+    info = {"vercel": ON_VERCEL, "database": "unknown", "dialect": None}
+    try:
+        db.session.execute(sql_text("SELECT 1"))
+        info["database"] = "ok"
+    except Exception as e:
+        db.session.rollback()
+        info["database"] = "error"
+        info["error"] = type(e).__name__
+    try:
+        info["dialect"] = db.engine.dialect.name
+    except Exception:
+        pass
+    session['health_visits'] = int(session.get('health_visits', 0)) + 1
+    info["session_visits"] = session['health_visits']
+    return jsonify(info)
 
 
 if __name__ == '__main__':
