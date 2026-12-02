@@ -63,22 +63,6 @@ import httpx  # installed together with the openai package
 # True when running on Vercel (serverless: read-only disk, HTTPS, no memory between requests)
 ON_VERCEL = bool(os.getenv('VERCEL'))
 
-FINGERPRINT_DEMO_MODE = os.getenv('FINGERPRINT_DEMO_MODE', '0') == '1'
-
-app = Flask(__name__)
-app.config.from_object(Config)
-
-@app.route('/')
-def fingerprint_home():
-    return render_template('fingerprint.html', demo_mode=FINGERPRINT_DEMO_MODE)
-
-@app.route('/api/fingerprint/demo', methods=['POST'])
-def fingerprint_demo():
-    if not FINGERPRINT_DEMO_MODE:
-        return jsonify({"status": "error", "message": "Demo mode is off."}), 403
-    session['fingerprint_credential_id'] = 'DEMO-' + secrets.token_hex(8)
-    return jsonify({"status": "success"})
-
 
 def _clean_env(value):
     """Removes spaces and the quotes that often get copied together with a
@@ -371,7 +355,7 @@ MESSAGES = {
         'daily_limit': 'ዛሬ በዚህ የጣት አሻራ አስተያየት አስገብተዋል፤ እባክዎ ነገ ይሞክሩ።',
         'unlisted_empty': 'እባክዎ ከማስገባትዎ በፊት የሚፈልጉትን አገልግሎት ወይም አስተያየት ይግለጹ።',
         'unlisted_ok': 'ጥያቄዎ በተሳካ ሁኔታ ተልኳል!',
-        'blocked_threat': '⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስለለው ራስ-ሰር ታግዷል፤ አልተላከም።',
+        'blocked_threat': '⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስላለው ራስ-ሰር ታግዷል፤ አልተላከም።',
         'blocked_profanity': 'ያልተገባ ቃል ተገኝቷል። እባክዎን በትህትና አስተያየትዎን ያስቀምጡ።',
         'success_title': 'እናመሰግናለን! 😊',
         'success_msg': 'መልእክቱ ተልኳል አገልግሎቱን ስለተጠቀሙ እናመሰግናለን!!!',
@@ -1126,11 +1110,11 @@ def _has_submitted_today(credential_id):
 #     GC: Nov 28, 2026
 #     05:47 AM (EAT)
 # ----------------------------------------------------
-ETHIOPIC_MONTHS_AM = [
+ETHIOPIAN_MONTHS_AM = [
     'መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ', 'ጥር', 'የካቲት',
     'መጋቢት', 'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'
 ]
-ETHIOPIC_MONTHS_EN = [
+ETHIOPIAN_MONTHS_EN = [
     'Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit',
     'Megabit', 'Miazia', 'Ginbot', 'Sene', 'Hamle', 'Nehase', 'Pagume'
 ]
@@ -1177,7 +1161,7 @@ def _dual_date_parts(value, amharic_months=False):
         return None
     local = dt + EAT_OFFSET  # stored in UTC -> Ethiopian local time
     ey, em, ed = gregorian_to_ethiopian(local.year, local.month, local.day)
-    months = ETHIOPIC_MONTHS_AM if amharic_months else ETHIOPIC_MONTHS_EN
+    months = ETHIOPIAN_MONTHS_AM if amharic_months else ETHIOPIAN_MONTHS_EN
     eth = f"{months[em - 1]} {ed}, {ey} " + ("ዓ.ም" if amharic_months else "E.C.")
     greg = f"{GREGORIAN_MONTHS_EN[local.month - 1]} {local.day:02d}, {local.year}"
     clock = local.strftime('%I:%M %p') + " (EAT)"
@@ -1388,7 +1372,6 @@ def get_filtered_feedbacks(admin_type, assigned_service, assigned_sub):
         if search_query:
             q_lower = search_query.lower()
             combined_text = f"#{fb.id} {fb.service_name} {fb.sub_service} {fb.rating} {fb.comment} {fb.timestamp}".lower()
-
             if q_lower not in combined_text:
                 continue
 
