@@ -1,0 +1,318 @@
+[1mdiff --git a/__pycache__/app.cpython-314.pyc b/__pycache__/app.cpython-314.pyc[m
+[1mindex 5bca6d6..a9b5f1d 100644[m
+Binary files a/__pycache__/app.cpython-314.pyc and b/__pycache__/app.cpython-314.pyc differ
+[1mdiff --git a/templates/feedback.html b/templates/feedback.html[m
+[1mindex bbc6fc0..4622372 100644[m
+[1m--- a/templates/feedback.html[m
+[1m+++ b/templates/feedback.html[m
+[36m@@ -1,5 +1,5 @@[m
+ <!DOCTYPE html>[m
+[31m-<html lang="en">[m
+[32m+[m[32m<html lang="{{ lang }}">[m
+ <head>[m
+     <meta charset="UTF-8">[m
+     <meta name="viewport" content="width=device-width, initial-scale=1.0">[m
+[36m@@ -287,7 +287,7 @@[m
+             <button type="button" onclick="playVoice('am', 'rate', 'comment')" class="voice-btn">[m
+                 <i class="fa-solid fa-volume-high text-amber-400"></i> Amharic Voice Guide[m
+             </button>[m
+[31m-            <!-- Afan Oromo: your recordings (Rate if available, then Comment or) -->[m
+[32m+[m[32m            <!-- Afan Oromo: your recordings (Rate, then Comment) -->[m
+             <button type="button" onclick="playVoice('om', 'rate', 'comment')" class="voice-btn">[m
+                 <i class="fa-solid fa-volume-high text-amber-400"></i> Afan Oromo Voice Guide[m
+             </button>[m
+[36m@@ -439,9 +439,9 @@[m
+         }[m
+     </script>[m
+     <script>[m
+[31m-        /* ---------- URL parameters ---------- */[m
+[32m+[m[32m        /* ---------- URL parameters (the server value is the fallback) ---------- */[m
+         const urlParams = new URLSearchParams(window.location.search);[m
+[31m-        const lang = urlParams.get('lang') || 'am';[m
+[32m+[m[32m        const feedbackLang = urlParams.get('lang') || document.documentElement.lang || 'am';[m
+         const service = urlParams.get('service') || 'General';[m
+         const subServiceParam = urlParams.get('sub_service') || '';[m
+ [m
+[36m@@ -612,7 +612,7 @@[m
+         ];[m
+ [m
+         const positiveKeywords = [[m
+[31m-            'ረክቻለሁ', 'አመሰግናለሁ', 'ጥሩ', 'አሪፍ', 'ፈጣን', 'ደስ ይላል', 'ተመችቶኛል', 'ቆንጆ', 'በጣም ጥሩ', 'ድንቅ',[m
+[32m+[m[32m            'ረክቻለሁ', 'አመሰግናለን', 'ጥሩ', 'አሪፍ', 'ፈጣን', 'ደስ ይላል', 'ተመችቶኛል', 'ቆንጆ', 'በጣም ጥሩ', 'ድንቅ',[m
+             'quufeera', 'bayyee gaarii', 'galatoomaa', 'ayyaana', "milkaa'ina", "baay'ee gaarii", 'bareedaa',[m
+             'ዕጉብ እየ', 'የቐንየለይ', 'ጽቡቕ', 'ቅኑዕ', 'ደስ ዝብል', 'ብሉጽ', 'ጽቡቅ',[m
+             'good', 'great', 'excellent', 'satisfied', 'happy', 'thank', 'wonderful', 'nice', 'awesome'[m
+[36m@@ -651,11 +651,24 @@[m
+                         service: service,[m
+                         sub_service: subServiceParam || 'General Service',[m
+                         rating: emojiMap[selectedScore] || '😊',[m
+[31m-                        comment: rawComment[m
+[32m+[m[32m                        comment: rawComment,[m
+[32m+[m[32m                        lang: lang[m
+                     })[m
+                 });[m
+ [m
+                 const data = await response.json().catch(() => ({}));[m
+[32m+[m
+[32m+[m[32m                // 403 = fingerprint session expired, or this fingerprint already submitted today[m
+[32m+[m[32m                if (response.status === 403 && !data.blocked) {[m
+[32m+[m[32m                    stopAllVoice();[m
+[32m+[m[32m                    if (data.limit) {[m
+[32m+[m[32m                        window.location.href = `/thank-you?message=limit&lang=${encodeURIComponent(lang)}`;[m
+[32m+[m[32m                    } else {[m
+[32m+[m[32m                        window.location.href = `/?lang=${encodeURIComponent(lang)}`;[m
+[32m+[m[32m                    }[m
+[32m+[m[32m                    return;[m
+[32m+[m[32m                }[m
+[32m+[m
+                 if (!response.ok) throw new Error(data.message || 'Submission error. Please try again.');[m
+ [m
+                 // Show the thank-you modal[m
+[36m@@ -673,6 +686,7 @@[m
+                 const maxWait = new Promise(resolve => setTimeout(resolve, 8000));[m
+                 await Promise.race([Promise.all([thanks, minWait]), maxWait]);[m
+ [m
+[32m+[m[32m                // The fingerprint slot is used up, so the next citizen starts at the fingerprint page.[m
+                 window.location.href = `/?lang=${encodeURIComponent(lang)}`;[m
+ [m
+             } catch (error) {[m
+[36m@@ -683,10 +697,10 @@[m
+             }[m
+         }[m
+ [m
+[31m-        /* ---------- Back ---------- */[m
+[32m+[m[32m        /* ---------- Back: return to the service list, not the fingerprint page ---------- */[m
+         function goBack() {[m
+             stopAllVoice();[m
+[31m-            window.location.href = `/?lang=${encodeURIComponent(lang || 'am')}`;[m
+[32m+[m[32m            window.location.href = `/services?lang=${encodeURIComponent(lang || 'am')}`;[m
+         }[m
+     </script>[m
+ </body>[m
+[1mdiff --git a/templates/services.html b/templates/services.html[m
+[1mindex 73cead0..ce711fe 100644[m
+[1m--- a/templates/services.html[m
+[1m+++ b/templates/services.html[m
+[36m@@ -1,9 +1,9 @@[m
+ <!DOCTYPE html>[m
+[31m-<html lang="en">[m
+[32m+[m[32m<html lang="{{ lang }}">[m
+ <head>[m
+     <meta charset="UTF-8">[m
+     <meta name="viewport" content="width=device-width, initial-scale=1.0">[m
+[31m-    <title>Ethiopian Federal Police - Citizen Feedback System</title>[m
+[32m+[m[32m    <title>{{ t.org_name }} - {{ t.choose_category }}</title>[m
+ [m
+     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">[m
+     <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@700;900&family=Montserrat:wght@500;700;800&family=Noto+Sans+Ethiopic:wght@400;700&display=swap" rel="stylesheet">[m
+[36m@@ -17,13 +17,10 @@[m
+             --text-main: #ffffff;[m
+             --text-sub: #cbd5e1;[m
+             --header-border: #1e293b;[m
+[31m-            --lang-card-bg: linear-gradient(135deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.95));[m
+[31m-            --lang-card-border: rgba(251, 191, 36, 0.3);[m
+[31m-            --lang-card-hover: linear-gradient(135deg, rgba(30, 41, 59, 0.95), rgba(251, 191, 36, 0.18));[m
+[31m-            --lang-text-main: #fbbf24;[m
+[31m-            --lang-text-sub: #cbd5e1;[m
+[31m-            --default-card-bg: rgba(251, 191, 36, 0.15);[m
+[31m-            --default-card-border: rgba(251, 191, 36, 0.6);[m
+[32m+[m[32m            --svc-card-bg: linear-gradient(135deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.95));[m
+[32m+[m[32m            --svc-card-border: rgba(251, 191, 36, 0.3);[m
+[32m+[m[32m            --svc-card-hover: linear-gradient(135deg, rgba(30, 41, 59, 0.95), rgba(251, 191, 36, 0.18));[m
+[32m+[m[32m            --svc-text: #fbbf24;[m
+             --section-box-bg: rgba(15, 23, 42, 0.6);[m
+             --section-box-border: #1e293b;[m
+             --theme-btn-bg: rgba(255, 255, 255, 0.1);[m
+[36m@@ -32,6 +29,8 @@[m
+             --voice-btn-bg: rgba(251, 191, 36, 0.1);[m
+             --voice-btn-border: rgba(251, 191, 36, 0.3);[m
+             --voice-btn-text: #fbbf24;[m
+[32m+[m[32m            --input-bg: rgba(2, 6, 23, 0.6);[m
+[32m+[m[32m            --input-border: #334155;[m
+             --title-color-start: #fff7ed;[m
+             --title-color-mid: #fbbf24;[m
+             --title-color-end: #b45309;[m
+[36m@@ -47,13 +46,10 @@[m
+             --text-main: #0f172a;[m
+             --text-sub: #475569;[m
+             --header-border: #f1f5f9;[m
+[31m-            --lang-card-bg: #ffffff;[m
+[31m-            --lang-card-border: #e2e8f0;[m
+[31m-            --lang-card-hover: linear-gradient(135deg, #fffbeb, #fef3c7);[m
+[31m-            --lang-text-main: #1e293b;[m
+[31m-            --lang-text-sub: #64748b;[m
+[31m-            --default-card-bg: #fef3c7;[m
+[31m-            --default-card-border: #f59e0b;[m
+[32m+[m[32m            --svc-card-bg: #ffffff;[m
+[32m+[m[32m            --svc-card-border: #e2e8f0;[m
+[32m+[m[32m            --svc-card-hover: linear-gradient(135deg, #fffbeb, #fef3c7);[m
+[32m+[m[32m            --svc-text: #1e293b;[m
+             --section-box-bg: #f8fafc;[m
+             --section-box-border: #e2e8f0;[m
+             --theme-btn-bg: #f1f5f9;[m
+[36m@@ -62,6 +58,8 @@[m
+             --voice-btn-bg: #ffffff;[m
+             --voice-btn-border: #cbd5e1;[m
+             --voice-btn-text: #334155;[m
+[32m+[m[32m            --input-bg: #ffffff;[m
+[32m+[m[32m            --input-border: #cbd5e1;[m
+             --title-color-start: #0f172a;[m
+             --title-color-mid: #1e293b;[m
+             --title-color-end: #b45309;[m
+[36m@@ -69,8 +67,10 @@[m
+             --subtitle-color: #b45309;[m
+         }[m
+ [m
+[32m+[m[32m        * { box-sizing: border-box; }[m
+[32m+[m
+         body {[m
+[31m-            font-family: 'Montserrat', 'Noto Sans Ethiopic', sans-serif;[m
+[32m+[m[32m            font-family: 'Montserrat', 'Noto Sans Ethiopic', sans-serif;   /* change the font here */[m
+             background: var(--bg-gradient);[m
+             min-height: 100vh;[m
+             color: var(--text-main);[m
+[36m@@ -81,7 +81,6 @@[m
+             align-items: center;[m
+             justify-content: center;[m
+             transition: background 0.4s ease, color 0.4s ease;[m
+[31m-            box-sizing: border-box;[m
+         }[m
+ [m
+         .main-card {[m
+[36m@@ -90,17 +89,16 @@[m
+             border: 1px solid var(--card-border);[m
+             box-shadow: var(--card-shadow);[m
+             width: 100%;[m
+[31m-            max-width: 768px;[m
+[32m+[m[32m            max-width: 900px;[m
+             padding: 30px;[m
+             border-radius: 24px;[m
+             position: relative;[m
+[31m-            box-sizing: border-box;[m
+             transition: background 0.4s ease, border-color 0.4s ease;[m
+         }[m
+ [m
+[31m-        .theme-btn-container { position: absolute; top: 24px; right: 24px; }[m
+[32m+[m[32m        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }[m
+ [m
+[31m-        .theme-toggle-btn {[m
+[32m+[m[32m        .theme-toggle-btn, .back-btn {[m
+             background: var(--theme-btn-bg);[m
+             border: 1px solid var(--theme-btn-border);[m
+             color: var(--theme-btn-text);[m
+[36m@@ -109,10 +107,12 @@[m
+             font-size: 12px;[m
+             font-weight: 700;[m
+             cursor: pointer;[m
+[31m-            transition: all 0.3s ease;[m
+[32m+[m[32m            text-decoration: none;[m
+             display: inline-flex;[m
+             align-items: center;[m
+             gap: 6px;[m
+[32m+[m[32m            font-family: inherit;[m
+[32m+[m[32m            transition: all 0.3s ease;[m
+         }[m
+ [m
+         .header-section {[m
+[36m@@ -120,89 +120,125 @@[m
+             margin-bottom: 24px;[m
+             padding-bottom: 20px;[m
+             border-bottom: 1px solid var(--header-border);[m
+[31m-            padding-top: 10px;[m
+         }[m
+ [m
+[31m-        .logo-img { width: 80px; height: 80px; object-fit: contain; margin: 0 auto 16px auto; display: block; }[m
+[32m+[m[32m        .logo-img { width: 70px; height: 70px; object-fit: contain; margin: 0 auto 12px auto; display: block; }[m
+ [m
+         .header-title {[m
+[31m-            font-family: 'Cinzel Decorative', 'Cinzel', serif;[m
+[32m+[m[32m            font-family: 'Cinzel Decorative', 'Cinzel', 'Noto Sans Ethiopic', serif;[m
+             background: linear-gradient(to bottom, var(--title-color-start) 0%, var(--title-color-mid) 50%, var(--title-color-end) 100%);[m
+             background-clip: text;[m
+             -webkit-background-clip: text;[m
+             -webkit-text-fill-color: transparent;[m
+[31m-            font-size: 24px;[m
+[32m+[m[32m            font-size: 22px;[m
+             font-weight: 900;[m
+             text-transform: uppercase;[m
+[31m-            margin: 0 0 4px 0;[m
+[32m+[m[32m            margin: 0 0 6px 0;[m
+             filter: drop-shadow(0 4px 12px var(--title-drop-shadow));[m
+         }[m
+ [m
+[31m-        .header-subtitle {[m
+[31m-            font-size: 13px;[m
+[31m-            letter-spacing: 1.5px;[m
+[31m-            text-transform: uppercase;[m
+[31m-            font-weight: 700;[m
+[31m-            color: var(--subtitle-color);[m
+[31m-            margin: 0;[m
+[31m-        }[m
+[32m+[m[32m        .header-subtitle { font-size: 14px; font-weight: 700; color: var(--subtitle-color); margin: 0; }[m
+ [m
+[31m-        .instruction-text {[m
+[31m-            font-size: 12px;[m
+[31m-            font-weight: 600;[m
+[31m-            text-align: center;[m
+[31m-            margin-bottom: 16px;[m
+[31m-            text-transform: uppercase;[m
+[31m-            color: var(--text-sub);[m
+[31m-            letter-spacing: 0.5px;[m
+[31m-        }[m
+[32m+[m[32m        .flash { padding: 12px 16px; border-radius: 12px; margin-bottom: 16px; font-size: 14px; font-weight: 600; text-align: center; }[m
+[32m+[m[32m        .flash.error { background: rgba(220, 38, 38, 0.15); border: 1px solid #dc2626; color: #fca5a5; }[m
+[32m+[m[32m        .flash.success { background: rgba(22, 163, 74, 0.15); border: 1px solid #16a34a; color: #86efac; }[m
+[32m+[m[32m        body.light-theme .flash.error { color: #991b1b; }[m
+[32m+[m[32m        body.light-theme .flash.success { color: #166534; }[m
+ [m
+[31m-        .lang-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 24px; }[m
+[31m-        @media (max-width: 640px) { .lang-grid { grid-template-columns: 1fr; } }[m
+[32m+[m[32m        .svc-grid {[m
+[32m+[m[32m            display: grid;[m
+[32m+[m[32m            grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));[m
+[32m+[m[32m            gap: 16px;[m
+[32m+[m[32m            margin-bottom: 24px;[m
+[32m+[m[32m        }[m
+ [m
+[31m-        .lang-card {[m
+[31m-            background: var(--lang-card-bg);[m
+[31m-            border: 1px solid var(--lang-card-border);[m
+[32m+[m[32m        .svc-card {[m
+[32m+[m[32m            background: var(--svc-card-bg);[m
+[32m+[m[32m            border: 1px solid var(--svc-card-border);[m
+             border-radius: 16px;[m
+[31m-            padding: 16px;[m
+[32m+[m[32m            padding: 22px 14px;[m
+             text-align: center;[m
+             text-decoration: none;[m
+[31m-            display: block;[m
+[32m+[m[32m            color: inherit;[m
+[32m+[m[32m            display: flex;[m
+[32m+[m[32m            flex-direction: column;[m
+[32m+[m[32m            align-items: center;[m
+[32m+[m[32m            gap: 10px;[m
+[32m+[m[32m            cursor: pointer;[m
+[32m+[m[32m            font-family: inherit;[m
+             transition: all 0.35s ease;[m
+         }[m
+ [m
+[31m-        .lang-card-default {[m
+[31m-            background: var(--default-card-bg) !important;[m
+[31m-            border-color: var(--default-card-border) !important;[m
+[31m-        }[m
+[31m-[m
+[31m-        .lang-card:hover {[m
+[32m+[m[32m        .svc-card:hover {[m
+             transform: translateY(-4px);[m
+             border-color: #fbbf24;[m
+[31m-            background: var(--lang-card-hover);[m
+[32m+[m[32m            background: var(--svc-card-hover);[m
+             box-shadow: 0 12px 24px rgba(251, 191, 36, 0.2);[m
+         }[m
+ [m
+[31m-        .lang-card .main-lbl { font-weight: 700; font-size: 14px; color: var(--lang-text-main); display: block; margin-bottom: 2px; }[m
+[31m-        .lang-card .sub-lbl { font-size: 11px; color: var(--lang-text-sub); }[m
+[32m+[m[32m        .svc-card i { font-size: 30px; color: #fbbf24; }[m
+[32m+[m[32m        body.light-theme .svc-card i { color: #d97706; }[m
+[32m+[m[32m        .svc-card .svc-name { font-weight: 700; font-size: 14px; color: var(--svc-text); line-height: 1.4; }[m
+[32m+[m[32m        .svc-card .svc-desc { font-si
