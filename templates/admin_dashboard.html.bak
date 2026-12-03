@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ethiopian Federal Police - Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+
+        body, html {
+            height: auto;
+            min-height: 100vh;
+            overflow-y: auto;
+            background: #05070b;
+            color: #f3f4f6;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header { background: rgba(11, 15, 25, 0.95); backdrop-filter: blur(12px); padding: 18px 40px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.08); position: sticky; top: 0; z-index: 1000; }
+        .logo-area { display: flex; align-items: center; gap: 15px; text-decoration: none; }
+        .logo-area img { width: 50px; height: 50px; object-fit: contain; filter: drop-shadow(0 2px 8px rgba(56,189,248,0.3)); }
+        .logo-area h1 { font-size: 20px; color: #fff; font-weight: 700; }
+        .logo-area p { font-size: 11px; color: #38bdf8; text-transform: uppercase; letter-spacing: 2px; font-weight: 600; margin-top: 3px; }
+
+        .header-right { display: flex; align-items: center; gap: 15px; }
+
+        .action-btn { background: #1a2234; border: 1px solid rgba(255,255,255,0.1); color: #f3f4f6; padding: 10px 18px; border-radius: 10px; font-weight: 600; font-size: 14px; cursor: pointer; transition: all 0.3s ease; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+        .action-btn:hover { background: #222d44; border-color: rgba(56,189,248,0.4); }
+
+        .logout-btn { background: linear-gradient(135deg, #ef4444, #dc2626); color: white; padding: 10px 22px; border-radius: 10px; text-decoration: none; font-weight: 600; font-size: 14px; transition: all 0.3s ease; }
+        .logout-btn:hover { transform: translateY(-2px); }
+
+        .container { max-width: 1400px; margin: 35px auto; padding: 0 25px; width: 100%; flex: 1; }
+        .dashboard-container { min-height: 100vh; padding-bottom: 80px; }
+
+        .dashboard-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; background: linear-gradient(135deg, #111827, #1f2937); padding: 25px 35px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.06); flex-wrap: wrap; gap: 20px; }
+        .dashboard-header h2 { font-size: 26px; color: #ffffff; font-weight: 700; }
+        .dashboard-header p { color: #9ca3af; margin-top: 6px; font-size: 14px; }
+
+        .header-controls { display: flex; align-items: center; gap: 15px; }
+        .total-badge { background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); padding: 10px 22px; border-radius: 35px; font-weight: 700; color: #34d399; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+        .total-badge span { width: 10px; height: 10px; background: #34d399; border-radius: 50%; display: inline-block; }
+
+        .search-form { display: flex; gap: 10px; margin-bottom: 25px; width: 100%; }
+        .search-input { flex: 1; background: #111827; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 12px 18px; color: #fff; font-size: 14px; outline: none; transition: 0.3s; }
+        .search-input:focus { border-color: #f59e0b; box-shadow: 0 0 10px rgba(245,158,11,0.2); }
+        .search-btn { background: #f59e0b; color: #111827; border: none; padding: 0 24px; border-radius: 12px; font-weight: 700; font-size: 14px; cursor: pointer; transition: 0.3s; }
+        .search-btn:hover { background: #fbbf24; transform: translateY(-1px); }
+
+        .dashboard-grid { display: grid; grid-template-columns: 1.1fr 1.9fr; gap: 25px; margin-bottom: 35px; }
+        @media(max-width: 1100px) { .dashboard-grid { grid-template-columns: 1fr; } }
+
+        .card { background: #111827; border: 1px solid rgba(255,255,255,0.06); border-radius: 20px; padding: 25px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
+        .card h3 { margin-bottom: 20px; font-size: 18px; color: #f3f4f6; font-weight: 600; }
+
+        .chart-container { position: relative; height: 280px; display: flex; justify-content: center; align-items: center; }
+
+        .folder-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; }
+        @media(max-width: 600px) { .folder-grid { grid-template-columns: 1fr; } }
+
+        .folder-card { background: #1a2234; border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; padding: 20px; text-decoration: none; color: white; transition: all 0.3s ease; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+        .folder-card::before { content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: #38bdf8; transition: 0.3s; }
+        .folder-card:hover { transform: translateY(-3px); background: #222d44; }
+        .folder-card.active { border-color: #f59e0b; background: linear-gradient(135deg, #1f2937, #2d3748); }
+        .folder-card.active::before { background: #f59e0b; }
+
+        .folder-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .folder-icon { font-size: 24px; }
+        .folder-count { background: rgba(56,189,248,0.15); color: #38bdf8; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; }
+        .folder-card h4 { font-size: 15px; color: #f3f4f6; margin-bottom: 4px; font-weight: 600; }
+        .folder-card span { font-size: 12px; color: #9ca3af; }
+
+        .filter-container { background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 16px; padding: 20px; margin-bottom: 25px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; backdrop-filter: blur(8px); }
+        .filter-group { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 180px; }
+        .filter-group label { font-size: 10px; text-transform: uppercase; font-weight: 700; color: #f59e0b; letter-spacing: 0.05em; }
+        .filter-group select, .filter-group input { background: #030712; border: 1px solid #334155; color: #ffffff; font-size: 12px; border-radius: 10px; padding: 8px 12px; outline: none; transition: 0.2s; width: 100%; }
+        .filter-group select:focus, .filter-group input:focus { border-color: #f59e0b; }
+
+        /* ---- Calendar toggle + Ethiopian date pickers ---- */
+        .date-group { min-width: 270px; }
+        .cal-toggle { display: inline-flex; background: #030712; border: 1px solid #334155; border-radius: 10px; overflow: hidden; }
+        .cal-btn { background: transparent; border: none; color: #9ca3af; font-size: 12px; font-weight: 700; padding: 9px 14px; cursor: pointer; transition: 0.2s; }
+        .cal-btn.active { background: #f59e0b; color: #030712; }
+        .ec-row { display: flex; gap: 6px; }
+        .ec-row select { padding: 8px 6px; }
+        .ec-row select:nth-child(1) { flex: 0 0 62px; }
+        .ec-row select:nth-child(2) { flex: 1 1 auto; }
+        .ec-row select:nth-child(3) { flex: 0 0 82px; }
+        #filterForm[data-cal="ec"] .gc-only { display: none; }
+        #filterForm[data-cal="gc"] .ec-only { display: none; }
+
+        .apply-filter-btn { background: #f59e0b; color: #030712; font-weight: 800; border: none; padding: 10px 20px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: 0.2s; height: max-content; align-self: flex-end; }
+        .apply-filter-btn:hover { background: #fbbf24; }
+
+        .table-section { background: #111827; border: 1px solid rgba(255,255,255,0.06); border-radius: 20px; padding: 25px; overflow-x: auto; margin-bottom: 25px; }
+        .table-section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 15px; }
+        .table-section h3 { font-size: 20px; color: #f9fafb; font-weight: 600; }
+
+        /* ---- Selected-service banner: shown once above the table ---- */
+        .service-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: linear-gradient(135deg, rgba(56,189,248,0.12), rgba(56,189,248,0.04)); border: 1px solid rgba(56,189,248,0.3); border-left: 5px solid #38bdf8; border-radius: 14px; padding: 16px 22px; margin-bottom: 18px; }
+        .service-banner-label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: #7dd3fc; font-weight: 700; margin-bottom: 4px; }
+        .service-banner-name { font-size: 22px; font-weight: 700; color: #ffffff; }
+        .service-banner-count { background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.35); color: #34d399; padding: 6px 16px; border-radius: 30px; font-weight: 700; font-size: 13px; }
+
+        table { width: 100%; border-collapse: collapse; text-align: left; }
+        th, td { padding: 16px; border-bottom: 1px solid rgba(255,255,255,0.05); color: #e5e7eb; font-size: 14px; vertical-align: middle; }
+        th { background: #1a2234; color: #9ca3af; font-weight: 600; text-transform: uppercase; font-size: 12px; }
+        tr:hover { background: rgba(255,255,255,0.02); }
+
+        .badge-service { background: rgba(56, 189, 248, 0.1); color: #38bdf8; padding: 6px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; border: 1px solid rgba(56, 189, 248, 0.2); display: inline-block; margin-bottom: 4px; text-transform: capitalize; }
+        .badge-subservice { background: rgba(16, 185, 129, 0.1); color: #34d399; padding: 4px 10px; border-radius: 6px; font-weight: 500; font-size: 12px; border: 1px solid rgba(16, 185, 129, 0.2); display: inline-block; text-transform: capitalize; }
+        /* In single-service view the sub-service is the main label, so make it a little larger */
+        .badge-subservice.solo { font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; }
+        .badge-rating { background: rgba(245, 158, 11, 0.15); color: #fbbf24; padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 15px; border: 1px solid rgba(245, 158, 11, 0.3); display: inline-flex; align-items: center; gap: 8px; }
+        .comment-text { color: #d1d5db; max-width: 400px; word-break: break-word; }
+
+        /* ---- Dual calendar date cell (Ethiopian + Gregorian) ---- */
+        .date-cell { line-height: 1.6; white-space: nowrap; }
+        .date-eth { color: #fbbf24; font-weight: 600; font-size: 13px; }
+        .date-greg { color: #d1d5db; font-size: 13px; }
+        .date-time { color: #9ca3af; font-size: 12px; }
+        .date-tag { display: inline-block; min-width: 26px; text-align: center; margin-right: 8px; padding: 0 5px; border-radius: 5px; font-size: 10px; font-weight: 800; letter-spacing: 0.5px; background: rgba(255,255,255,0.08); color: #9ca3af; }
+        .date-eth .date-tag { background: rgba(245,158,11,0.18); color: #fbbf24; }
+
+        .no-data { text-align: center; padding: 50px; color: #9ca3af; }
+
+        .export-btn, .print-btn { background: #1a2234; border: 1px solid rgba(255,255,255,0.1); color: #f3f4f6; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.3s ease; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+        .export-btn:hover, .print-btn:hover { background: #222d44; border-color: rgba(56,189,248,0.4); }
+
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); backdrop-filter: blur(5px); z-index: 2000; justify-content: center; align-items: center; }
+        .modal-overlay.active { display: flex; }
+        .modal-card { background: #111827; border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 30px; width: 450px; max-width: 90%; box-shadow: 0 20px 40px rgba(0,0,0,0.6); text-align: center; }
+        .modal-card h3 { font-size: 22px; color: #fff; margin-bottom: 10px; }
+        .modal-card p { color: #9ca3af; font-size: 14px; margin-bottom: 25px; }
+        .share-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+        .share-btn { background: #1a2234; border: 1px solid rgba(255,255,255,0.08); padding: 15px 10px; border-radius: 12px; color: white; cursor: pointer; text-decoration: none; font-size: 13px; font-weight: 600; transition: 0.2s; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+        .share-btn:hover { background: #222d44; border-color: #38bdf8; transform: translateY(-2px); }
+        .share-btn.whatsapp { color: #25d366; }
+        .share-btn.telegram { color: #229ed9; }
+        .share-btn.email { color: #f87171; }
+        .modal-close { background: #1f2937; border: none; color: #9ca3af; padding: 10px 20px; border-radius: 10px; cursor: pointer; font-weight: 600; width: 100%; margin-top: 10px; transition: 0.2s; }
+        .modal-close:hover { background: #374151; color: white; }
+
+        .share-card { width: 540px; text-align: left; max-height: 92vh; overflow-y: auto; }
+        .share-card h3, .share-card > p { text-align: center; }
+        .share-row { margin-bottom: 16px; }
+        .share-row label { display: block; font-size: 13px; font-weight: 700; color: #e5e7eb; margin-bottom: 6px; }
+        .share-row label small { font-weight: 500; color: #6b7280; }
+        .share-input-row { display: flex; gap: 8px; }
+        .share-input-row input { flex: 1; background: #030712; border: 1px solid #334155; color: #fff; border-radius: 10px; padding: 10px 12px; font-size: 13px; outline: none; }
+        .share-input-row input:focus { border-color: #f59e0b; }
+        .share-send { min-width: 84px; border: none; border-radius: 10px; font-weight: 700; font-size: 13px; cursor: pointer; color: #fff; transition: 0.2s; }
+        .share-send.email { background: #dc2626; }
+        .share-send.telegram { background: #229ed9; }
+        .share-send.whatsapp { background: #25d366; color: #052e16; }
+        .share-send:hover { filter: brightness(1.1); }
+        .share-send:disabled { opacity: 0.6; cursor: wait; }
+        .chan-pill { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 20px; font-size: 11px; font-weight: 700; }
+        .chan-pill.ready { background: rgba(16,185,129,0.15); color: #34d399; }
+        .chan-pill.setup { background: rgba(255,255,255,0.08); color: #9ca3af; }
+        .share-help { background: #030712; border: 1px dashed #92400e; color: #fcd34d; border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.6; white-space: pre-wrap; margin-bottom: 8px; font-family: Consolas, monospace; }
+        .share-help[hidden] { display: none; }
+        .setup-toggle { width: 100%; background: transparent; border: 1px dashed #334155; color: #9ca3af; border-radius: 10px; padding: 9px; font-size: 12px; font-weight: 600; cursor: pointer; margin-bottom: 10px; }
+        .setup-toggle:hover { border-color: #38bdf8; color: #e5e7eb; }
+        .setup-panel { background: #0b1220; border: 1px solid #1f2937; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+        .setup-panel[hidden] { display: none; }
+        .setup-block { margin-bottom: 14px; }
+        .setup-block:last-of-type { margin-bottom: 6px; }
+        .setup-title { font-size: 13px; font-weight: 700; color: #e5e7eb; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+        .setup-title a { font-size: 11px; font-weight: 600; color: #38bdf8; text-decoration: none; }
+        .setup-block input { width: 100%; background: #030712; border: 1px solid #334155; color: #fff; border-radius: 10px; padding: 9px 12px; font-size: 13px; outline: none; margin-bottom: 8px; }
+        .setup-block input:focus { border-color: #f59e0b; }
+        .setup-block .share-send { width: 100%; padding: 9px; }
+        .setup-note { font-size: 11px; color: #6b7280; margin-top: 8px; }
+        .share-status { font-size: 13px; line-height: 1.5; margin: 0 0 14px; text-align: center; border-radius: 10px; }
+        .share-status:not(:empty) { padding: 10px 12px; background: #0b1220; border: 1px solid #1f2937; }
+        .share-card { scrollbar-width: thin; scrollbar-color: #334155 #111827; }
+        .share-card::-webkit-scrollbar { width: 8px; }
+        .share-card::-webkit-scrollbar-thumb { background: #334155; border-radius: 8px; }
+        .share-card::-webkit-scrollbar-track { background: #111827; }
+        .share-status.ok { color: #34d399; }
+        .share-status.err { color: #f87171; }
+        .share-status.info { color: #9ca3af; }
+
+        @media print {
+            body, html {
+                background-color: #ffffff !important;
+                color: #000000 !important;
+            }
+            header, nav, .search-form, .filter-container, .dashboard-grid, .ai-insights-container, .print-btn, .export-btn, .dashboard-header {
+                display: none !important;
+            }
+            .container {
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .table-section {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .service-banner {
+                background: #f3f4f6 !important;
+                border: 1px solid #d1d5db !important;
+                border-left: 5px solid #000000 !important;
+            }
+            .service-banner-label, .service-banner-name, .service-banner-count {
+                color: #000000 !important;
+                background: transparent !important;
+                border: none !important;
+            }
+            table {
+                width: 100% !important;
+                border-collapse: collapse !important;
+            }
+            th, td {
+                border: 1px solid #d1d5db !important;
+                color: #000000 !important;
+                padding: 10px !important;
+            }
+            th {
+                background-color: #f3f4f6 !important;
+                color: #000000 !important;
+            }
+            .date-eth, .date-greg, .date-time, .badge-subservice, .badge-service, .badge-rating, .comment-text {
+                color: #000000 !important;
+                background: transparent !important;
+                border: none !important;
+            }
+            .date-tag { background: #e5e7eb !important; color: #000000 !important; }
+            audio, .text-muted {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <a href="{{ url_for('admin_dashboard') }}" class="logo-area">
+            <img src="{{ url_for('static', filename='images/police_logo.png') }}" alt="Logo">
+            <div>
+                <h1>Ethiopian Federal Police</h1>
+                <p>Feedback Management Dashboard</p>
+            </div>
+        </a>
+        <div class="header-right">
+            <a href="{{ url_for('admin_audit_logs') }}" class="action-btn">
+                📜 Audit Logs
+            </a>
+            <a href="{{ url_for('admin_notifications') }}" class="action-btn">
+                🔔 Notifications <span style="background:#ef4444; color:white; padding:2px 6px; border-radius:10px; font-size:11px;">{{ unread_notifications_count | default(0) }}</span>
+            </a>
+            <a href="{{ url_for('admin_settings') }}" class="action-btn">
+                ⚙️ Settings
+            </a>
+            <a href="{{ url_for('admin_logout') }}" class="logout-btn">Logout</a>
+        </div>
+    </header>
+
+    <div class="container">
+        <div class="dashboard-container">
+
+            <div class="dashboard-header">
+                <div>
+                    <h2>{{ admin_title | default('General Admin Dashboard') }}</h2>
+                    <p>{% if is_general %}Complete system overview with analytics and folder filters.{% else %}Viewing direct database records for your assigned department.{% endif %}</p>
+                </div>
+                <div class="header-controls">
+                    <div class="total-badge">
+                        <span></span> Total Feedbacks: {{ total_feedbacks_count | default(0) }}
+                    </div>
+                </div>
+            </div>
+
+            <form method="GET" action="{{ url_for('admin_dashboard') }}" class="search-form">
+                <input
+                    type="text"
+                    name="search"
+                    value="{{ search_query | default('') }}"
+                    placeholder="Search by ID, Service, Language, Rating, Comment, or Date..."
+                    class="search-input"
+                >
+                <button type="submit" class="search-btn">Search</button>
+            </form>
+
+            {% if is_general %}
+            <div class="dashboard-grid">
+                <div class="card">
+                    <h3>📊 Service Distribution (%)</h3>
+                    <div class="chart-container">
+                        <canvas id="feedbackChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="card" style="background: transparent; border: none; padding: 0; box-shadow: none;">
+                    <div class="folder-grid">
+                        <a href="{{ url_for('admin_dashboard', service='all') }}" class="folder-card {% if current_filter == 'all' %}active{% endif %}">
+                            <div class="folder-top">
+                                <span class="folder-icon">📂</span>
+                                <span class="folder-count">{{ total_feedbacks_count | default(0) }}</span>
+                            </div>
+                            <div>
+                                <h4>All Services Database</h4>
+                                <span>View complete system records</span>
+                            </div>
+                        </a>
+                        {% if service_map is defined %}
+                            {% for key, name in service_map.items() %}
+                            <a href="{{ url_for('admin_dashboard', service=key) }}" class="folder-card {% if current_filter == key %}active{% endif %}">
+                                <div class="folder-top">
+                                    <span class="folder-icon">📁</span>
+                                    <span class="folder-count">{{ service_counts.get(key, 0) if service_counts is defined else 0 }}</span>
+                                </div>
+                                <div>
+                                    <h4>{{ name }}</h4>
+                                    <span>Open folder records</span>
+                                </div>
+                            </a>
+                            {% endfor %}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+
+            <div class="ai-insights-container" style="background: #111827; border: 1px solid #374151; border-radius: 12px; padding: 20px; color: #ffffff; margin-bottom: 25px; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);">
+                <div style="display: flex; align-items: center; margin-bottom: 15px; border-bottom: 1px solid #374151; padding-bottom: 10px;">
+                    <span style="font-size: 20px; margin-right: 8px;">✨</span>
+                    <h3 style="margin: 0; font-size: 18px; font-weight: 600; color: #f3f4f6;">AI Summary & Insights</h3>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
+                    <div style="background: #1f2937; padding: 12px; border-radius: 8px;">
+                        <span style="display: block; font-size: 12px; color: #9ca3af; text-transform: uppercase;">Overall Satisfaction</span>
+                        <span style="font-size: 20px; font-weight: bold; color: #10b981;">{{ ai_insights.satisfaction if ai_insights is defined and ai_insights.satisfaction is defined else 'N/A' }}</span>
+                    </div>
+
+                    <div style="background: #1f2937; padding: 12px; border-radius: 8px;">
+                        <span style="display: block; font-size: 12px; color: #9ca3af; text-transform: uppercase;">Most Used Service</span>
+                        <span style="font-size: 16px; font-weight: 600; color: #60a5fa;">{{ ai_insights.top_service if ai_insights is defined and ai_insights.top_service is defined else 'N/A' }}</span>
+                    </div>
+
+                    <div style="background: #1f2937; padding: 12px; border-radius: 8px;">
+                        <span style="display: block; font-size: 12px; color: #9ca3af; text-transform: uppercase;">Main Complaint</span>
+                        <span style="font-size: 16px; font-weight: 600; color: #f87171;">{{ ai_insights.main_complaint if ai_insights is defined and ai_insights.main_complaint is defined else 'None' }}</span>
+                    </div>
+                </div>
+
+                <div style="margin-top: 15px; background: #1f2937; padding: 12px; border-radius: 8px; border-left: 4px solid #6366f1;">
+                    <span style="display: block; font-size: 12px; color: #9ca3af; text-transform: uppercase; margin-bottom: 4px;">AI Recommendation</span>
+                    <p style="margin: 0; font-size: 14px; color: #e5e7eb;">{{ ai_insights.recommendation if ai_insights is defined and ai_insights.recommendation is defined else 'No specific recommendation available.' }}</p>
+                </div>
+            </div>
+
+            <form method="GET" action="{{ url_for('admin_dashboard') }}" class="filter-container" id="filterForm" data-cal="{{ 'gc' if request.args.get('cal') == 'gc' else 'ec' }}">
+                <div class="filter-group">
+                    <label for="service_filter">SERVICE</label>
+                    <select name="service_filter" id="service_filter">
+                        <option value="all">All Services</option>
+                        {% if service_map is defined %}
+                            {% for key, name in service_map.items() %}
+                                <option value="{{ key }}" {% if selected_service_key == key %}selected{% endif %}>{{ name }}</option>
+                            {% endfor %}
+                        {% endif %}
+                    </select>
+                </div>
+
+                <div class="filter-group">
+                    <label for="rating">RATING</label>
+                    <select name="rating" id="rating">
+                        <option value="">All Ratings</option>
+                        <option value="😍" {% if request.args.get('rating') == '😍' %}selected{% endif %}>😍 Very Satisfied</option>
+                        <option value="😊" {% if request.args.get('rating') == '😊' %}selected{% endif %}>😊 Satisfied</option>
+                        <option value="😐" {% if request.args.get('rating') == '😐' %}selected{% endif %}>😐 Neutral</option>
+                        <option value="🙁" {% if request.args.get('rating') == '🙁' %}selected{% endif %}>🙁 Not Satisfied</option>
+                        <option value="😠" {% if request.args.get('rating') == '😠' %}selected{% endif %}>😠 Very Dissatisfied</option>
+                    </select>
+                </div>
+
+                <div class="filter-group" style="flex: 0 0 auto; min-width: 0;">
+                    <label>CALENDAR</label>
+                    <input type="hidden" name="cal" id="cal_mode" value="{{ 'gc' if request.args.get('cal') == 'gc' else 'ec' }}">
+                    <div class="cal-toggle">
+                        <button type="button" class="cal-btn" id="calEcBtn" data-mode="ec">Ethiopian</button>
+                        <button type="button" class="cal-btn" id="calGcBtn" data-mode="gc">European</button>
+                    </div>
+                </div>
+
+                <div class="filter-group date-group">
+                    <label>DATE FROM</label>
+                    {# The server always receives the Gregorian date in date_from; the pickers below convert for you #}
+                    <input type="hidden" name="date_from" id="date_from" value="{{ request.args.get('date_from', '') }}">
+                    <input type="date" id="from_gc" class="gc-only">
+                    <div class="ec-only ec-row">
+                        <select id="from_ed" aria-label="Day"></select>
+                        <select id="from_em" aria-label="Month"></select>
+                        <select id="from_ey" aria-label="Year"></select>
+                    </div>
+                </div>
+
+                <div class="filter-group date-group">
+                    <label>DATE TO</label>
+                    <input type="hidden" name="date_to" id="date_to" value="{{ request.args.get('date_to', '') }}">
+                    <input type="date" id="to_gc" class="gc-only">
+                    <div class="ec-only ec-row">
+                        <select id="to_ed" aria-label="Day"></select>
+                        <select id="to_em" aria-label="Month"></select>
+                        <select id="to_ey" aria-label="Year"></select>
+                    </div>
+                </div>
+
+                <button type="submit" class="apply-filter-btn">
+                    <i class="fas fa-filter"></i> Apply Filter
+                </button>
+            </form>
+
+            <div class="table-section">
+                <div class="table-section-header">
+                    <h3>📋 Database Records</h3>
+
+                    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                        <button onclick="window.print()" class="print-btn">
+                            <i class="fas fa-print"></i> Print / Save PDF
+                        </button>
+                        <a href="/admin/export/word{{ request.full_path | replace('/admin/dashboard', '') }}" class="export-btn" onclick="return handleExportClick(event, this)">
+                            📝 Export Word
+                        </a>
+                        <a href="/admin/export/excel{{ request.full_path | replace('/admin/dashboard', '') }}" class="export-btn" onclick="return handleExportClick(event, this)">
+                            📊 Export Excel
+                        </a>
+                        <a href="/admin/export/pdf{{ request.full_path | replace('/admin/dashboard', '') }}" class="export-btn" onclick="return handleExportClick(event, this)">
+                            📄 Export PDF
+                        </a>
+                    </div>
+                </div>
+
+                {# ===== One service selected: print its name ONCE above the table ===== #}
+                {% if selected_service_name %}
+                <div class="service-banner">
+                    <div>
+                        <span class="service-banner-label">Service</span>
+                        <span class="service-banner-name">📁 {{ selected_service_name }}</span>
+                    </div>
+                    <span class="service-banner-count">{{ feedbacks | length }} record{{ '' if feedbacks | length == 1 else 's' }}</span>
+                </div>
+                {% endif %}
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            {% if selected_service_name %}
+                                <th>Sub-Service</th>
+                            {% else %}
+                                <th>Service & Sub-Service</th>
+                            {% endif %}
+                            <th>Rating (Emoji & Value)</th>
+                            <th>Comment</th>
+                            <th>Audio Feedback</th>
+                            <th>Submission Date & Time<br><span style="text-transform:none; font-weight:500; color:#6b7280;">Ethiopian (EC) / European (GC)</span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="report-table-body">
+                        {% if feedbacks %}
+                            {% for fb in feedbacks %}
+                            <tr>
+                                <td>#{{ fb.id }}</td>
+                                <td>
+                                    {% set raw_service = fb.service_name | string | trim %}
+                                    {% set s_key = raw_service | lower %}
+                                    {% set raw_sub = fb.sub_service or 'General Sub-Service' %}
+                                    {% set sub_key = raw_sub | string | lower | trim %}
+
+                                    {% if selected_service_name %}
+                                        {# Single service view: only the sub-service name #}
+                                        <div>
+                                            <span class="badge-subservice solo">{{ sub_service_map.get(selected_service_key, {}).get(sub_key, raw_sub) if sub_service_map is defined else raw_sub }}</span>
+                                        </div>
+                                    {% else %}
+                                        {# All services view: service name + sub-service #}
+                                        <div>
+                                            <span class="badge-service">{{ service_map.get(s_key, raw_service) if service_map is defined and s_key in service_map else raw_service }}</span>
+                                        </div>
+                                        <div>
+                                            <span class="badge-subservice">↳ {{ sub_service_map.get(s_key, {}).get(sub_key, raw_sub) if sub_service_map is defined else raw_sub }}</span>
+                                        </div>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="badge-rating">
+                                        {% set r = fb.rating | string %}
+                                        {% if r == '1' or r == '😡' %} 😡 (1)
+                                        {% elif r == '2' or r == '🙁' %} 🙁 (2)
+                                        {% elif r == '3' or r == '😐' %} 😐 (3)
+                                        {% elif r == '4' or r == '😊' %} 😊 (4)
+                                        {% elif r == '5' or r == '😍' %} 😍 (5)
+                                        {% else %} {{ fb.rating }}
+                                        {% endif %}
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="comment-text">{{ fb.comment if fb.comment else 'No comment provided.' }}</div>
+                                </td>
+                                <td>
+                                    {# Voice clips are stored in the database and streamed by /admin/audio/<id> #}
+                                    {% if fb.audio_data %}
+                                        <audio controls preload="none" style="height: 35px; width: 200px;">
+                                            <source src="{{ url_for('admin_play_audio', fb_id=fb.id) }}" type="{{ fb.audio_mimetype or 'audio/webm' }}">
+                                            Your browser does not support the audio element.
+                                        </audio>
+                                    {% else %}
+                                        <span class="text-muted" style="color: #6b7280; font-size: 12px;">No audio recorded</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {{ fb.timestamp | dual_datetime }}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="6" class="no-data">No feedback records found matching your query or folder criteria.</td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="shareModal">
+        <div class="modal-card share-card">
+            <h3>📥 Report Generated Successfully!</h3>
+            <p>Your file has been downloaded. You can also send it now:</p>
+            <div id="shareStatus" class="share-status" role="status"></div>
+
+            <div class="share-row">
+                <label for="shareEmail">✉️ Email <small>(sent with the file attached)</small> <span class="chan-pill" id="pillEmail"></span></label>
+                <div class="share-input-row">
+                    <input type="email" id="shareEmail" placeholder="name@example.com">
+                    <button type="button" class="share-send email" id="sendEmailBtn">Send</button>
+                </div>
+            </div>
+
+            <div class="share-row">
+                <label for="shareTelegram">✈️ Telegram <small>(sent with the file attached)</small> <span class="chan-pill" id="pillTelegram"></span></label>
+                <div class="share-input-row">
+                    <input type="text" id="shareTelegram" placeholder="@username or chat ID (empty = default chat)">
+                    <button type="button" class="share-send telegram" id="sendTelegramBtn">Send</button>
+                </div>
+            </div>
+
+            <div class="share-row">
+                <label for="shareWhatsapp">💬 WhatsApp <small>(number = open that chat, empty = share menu)</small></label>
+                <div class="share-input-row">
+                    <input type="text" id="shareWhatsapp" placeholder="0911223344 or +251911223344">
+                    <button type="button" class="share-send whatsapp" id="sendWhatsappBtn">Share</button>
+                </div>
+            </div>
+
+            <button type="button" class="setup-toggle" id="setupToggle">⚙️ Set up automatic sending (the file is attached for you)</button>
+            <div class="setup-panel" id="setupPanel" hidden>
+                <div class="setup-block">
+                    <div class="setup-title"><span>✉️ Gmail</span><a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Get an App Password ↗</a></div>
+                    <input type="email" id="setupEmail" placeholder="Your Gmail address" autocomplete="off">
+                    <input type="password" id="setupEmailPass" placeholder="16-letter App Password" autocomplete="new-password">
+                    <button type="button" class="share-send email" id="saveEmailSetup">Save &amp; test Gmail</button>
+                </div>
+                <div class="setup-block">
+                    <div class="setup-title"><span>✈️ Telegram bot</span><a href="https://t.me/BotFather" target="_blank" rel="noopener">Open @BotFather ↗</a></div>
+                    <input type="text" id="setupTgToken" placeholder="Bot token, like 123456789:ABC..." autocomplete="off">
+                    <button type="button" class="share-send telegram" id="saveTelegramSetup">Save &amp; test Telegram</button>
+                </div>
+                <p class="setup-note">Saved only on this computer (in your .env file). Only the General Admin can change it.</p>
+            </div>
+
+            <button class="modal-close" onclick="closeShareModal()">Close</button>
+        </div>
+    </div>
+
+    {% if is_general and chart_data is defined %}
+    <script>
+        const ctx = document.getElementById('feedbackChart').getContext('2d');
+        const chartDataKeys = JSON.parse('{{ chart_data.keys() | list | tojson | safe }}');
+        const chartDataValues = JSON.parse('{{ chart_data.values() | list | tojson | safe }}');
+
+        new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: chartDataKeys,
+                datasets: [{
+                    data: chartDataValues,
+                    backgroundColor: [
+                        '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'
+                    ],
+                    borderWidth: 2,
+                    borderColor: '#111827'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: { color: '#9ca3af', font: { size: 11 }, boxWidth: 12, padding: 12 }
+                    }
+                }
+            }
+        });
+    </script>
+    {% endif %}
+
+    <script>
+        // ===== Export + share (Email / Telegram / WhatsApp) =====
+        let lastExport = null;   // { blob, filename, format, search }
+
+        function setShareStatus(text, kind) {
+            const el = document.getElementById('shareStatus');
+            el.textContent = text || '';
+            el.className = 'share-status' + (kind ? ' ' + kind : '');
+            if (text) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+
+        function closeShareModal() {
+            document.getElementById('shareModal').classList.remove('active');
+        }
+
+        let shareReady = { email: false, telegram: false };
+
+        async function loadShareStatus() {
+            try {
+                const response = await fetch('/admin/share/status', { credentials: 'same-origin' });
+                const status = await response.json();
+                shareReady = { email: !!status.email, telegram: !!status.telegram };
+            } catch (err) { /* keep defaults */ }
+
+            [['Email', shareReady.email], ['Telegram', shareReady.telegram]].forEach(function (item) {
+                const pill = document.getElementById('pill' + item[0]);
+                pill.textContent = item[1] ? '✅ Auto-send' : 'Opens ' + (item[0] === 'Email' ? 'Gmail' : 'Telegram');
+                pill.className = 'chan-pill ' + (item[1] ? 'ready' : 'setup');
+            });
+        }
+
+        async function handleExportClick(event, link) {
+            event.preventDefault();
+            const url = new URL(link.getAttribute('href'), window.location.origin);
+            const format = url.pathname.split('/').pop();
+            const originalOpacity = link.style.opacity;
+            link.style.opacity = '0.6';
+
+            try {
+                const response = await fetch(url.toString(), { credentials: 'same-origin' });
+                const contentType = response.headers.get('Content-Type') || '';
+                if (!response.ok) throw new Error('Export failed (' + response.status + ').');
+                if (contentType.includes('text/html')) throw new Error('Your session expired. Please log in again.');
+
+                const blob = await response.blob();
+                const disposition = response.headers.get('Content-Disposition') || '';
+                const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+                const filename = match ? decodeURIComponent(match[1]) : ('feedback_report.' + format);
+
+                lastExport = { blob: blob, filename: filename, format: format, search: url.search };
+
+                // Save the file on this computer (same as before)
+                const objectUrl = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = objectUrl;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+
+                setShareStatus('', '');
+                document.getElementById('shareModal').classList.add('active');
+                loadShareStatus();
+            } catch (err) {
+                alert(err.message || 'Export failed.');
+            } finally {
+                link.style.opacity = originalOpacity;
+            }
+            return false;
+        }
+
+        // ---- Email + Telegram: the server attaches the report and sends it ----
+        async function sendViaServer(channel, payload, button) {
+            if (!lastExport) { setShareStatus('Please export a report first.', 'err'); return; }
+            const params = new URLSearchParams(lastExport.search);
+            params.set('report_format', lastExport.format);
+
+            const label = button.textContent;
+            button.disabled = true;
+            button.textContent = 'Sending…';
+            setShareStatus('Sending the report…', 'info');
+
+            try {
+                const response = await fetch('/admin/share/' + channel + '?' + params.toString(), {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.success) throw new Error(data.error || 'Could not send the report.');
+                setShareStatus('✅ ' + data.message, 'ok');
+            } catch (err) {
+                setShareStatus('❌ ' + err.message, 'err');
+            } finally {
+                button.disabled = false;
+                button.textContent = label;
+            }
+        }
+
+        document.getElementById('sendEmailBtn').addEventListener('click', function () {
+            const to = document.getElementById('shareEmail').value.trim();
+            if (!to) { setShareStatus('Please enter an email address.', 'err'); return; }
+
+            if (shareReady.email) { sendViaServer('email', { to: to }, this); return; }
+
+            // Not set up on the server: open a ready Gmail message, attach the downloaded file by hand.
+            const subject = 'Ethiopian Federal Police - Feedback Report';
+            const body = 'Please find the feedback report attached' + (lastExport ? ' (' + lastExport.filename + ')' : '') + '.';
+            window.open('https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to) +
+                        '&su=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body), '_blank');
+            setShareStatus('Gmail opened. Attach the downloaded report file with the 📎 button, then press Send.', 'info');
+        });
+
+        document.getElementById('sendTelegramBtn').addEventListener('click', function () {
+            const target = document.getElementById('shareTelegram').value.trim();
+
+            if (shareReady.telegram) { sendViaServer('telegram', { chat_id: target }, this); return; }
+
+            // Not set up on the server: open the person's chat, drag the downloaded file into it.
+            if (/^@[A-Za-z][A-Za-z0-9_]{4,31}$/.test(target)) {
+                window.open('https://t.me/' + target.slice(1), '_blank');
+                setShareStatus('Telegram opened. Send the downloaded report file in that chat (📎 or drag and drop).', 'info');
+            } else {
+                setShareStatus('Type the person\'s @username (for example @etsein).', 'err');
+            }
+        });
+
+
+        // ---- Set up automatic sending (saved + tested by the server) ----
+        document.getElementById('setupToggle').addEventListener('click', function () {
+            const panel = document.getElementById('setupPanel');
+            panel.hidden = !panel.hidden;
+        });
+
+        async function saveSetup(payload, button, onDone) {
+            const label = button.textContent;
+            button.disabled = true;
+            button.textContent = 'Testing…';
+            setShareStatus('Testing the connection…', 'info');
+            try {
+                const response = await fetch('/admin/share/setup', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.success) throw new Error(data.error || 'Could not save the settings.');
+                setShareStatus('✅ ' + data.message, 'ok');
+                if (onDone) onDone();
+                await loadShareStatus();
+            } catch (err) {
+                setShareStatus('❌ ' + err.message, 'err');
+            } finally {
+                button.disabled = false;
+                button.textContent = label;
+            }
+        }
+
+        document.getElementById('saveEmailSetup').addEventListener('click', function () {
+            saveSetup({
+                channel: 'email',
+                smtp_user: document.getElementById('setupEmail').value.trim(),
+                smtp_password: document.getElementById('setupEmailPass').value
+            }, this, function () { document.getElementById('setupEmailPass').value = ''; });
+        });
+
+        document.getElementById('saveTelegramSetup').addEventListener('click', function () {
+            saveSetup({
+                channel: 'telegram',
+                bot_token: document.getElementById('setupTgToken').value.trim()
+            }, this, function () { document.getElementById('setupTgToken').value = ''; });
+        });
+
+        // ---- WhatsApp: no server key needed ----
+        function normalizePhone(raw) {
+            let d = (raw || '').replace(/\D/g, '');
+            if (d.startsWith('00')) d = d.slice(2);
+            if (d.length === 10 && d.startsWith('0')) d = '251' + d.slice(1);   // 09xx xxx xxx -> 2519...
+            else if (d.length === 9 && d.startsWith('9')) d = '251' + d;         // 9xx xxx xxx  -> 2519...
+            return d;
+        }
+
+        document.getElementById('sendWhatsappBtn').addEventListener('click', async function () {
+            if (!lastExport) { setShareStatus('Please export a report first.', 'err'); return; }
+            const text = 'Ethiopian Federal Police - Feedback Report (' + lastExport.filename + ')';
+            const phone = normalizePhone(document.getElementById('shareWhatsapp').value);
+
+            // No number typed: open the device share menu with the file attached, pick WhatsApp there.
+            if (!phone) {
+                const file = new File([lastExport.blob], lastExport.filename, { type: lastExport.blob.type });
+                if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    try {
+                        await navigator.share({ files: [file], text: text });
+                        setShareStatus('✅ Choose WhatsApp in the share menu to finish.', 'ok');
+                    } catch (err) {
+                        if (err.name !== 'AbortError') setShareStatus('❌ Could not open the share menu.', 'err');
+                    }
+                } else {
+                    setShareStatus('This browser has no share menu. Type a WhatsApp number instead.', 'err');
+                }
+                return;
+            }
+
+            // Number typed: open that chat. WhatsApp cannot attach files from a link,
+            // so attach the downloaded report with the 📎 button.
+            window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(text), '_blank');
+            setShareStatus('WhatsApp opened. The report is already downloaded — attach it with the 📎 button.', 'info');
+        });
+    </script>
+
+    <script>
+    // ===== Ethiopian / European calendar date filter =====
+    // The server only understands Gregorian dates (hidden date_from / date_to).
+    // In Ethiopian mode the day / month / year dropdowns are converted to
+    // Gregorian when the form is submitted.
+    (function () {
+        const form = document.getElementById('filterForm');
+        if (!form) return;
+
+        const EC_MONTHS = ['መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ', 'ጥር', 'የካቲት', 'መጋቢት', 'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'];
+        const pad = (n) => String(n).padStart(2, '0');
+
+        function gcToJdn(y, m, d) {
+            const a = Math.floor((14 - m) / 12);
+            const yy = y + 4800 - a;
+            const mm = m + 12 * a - 3;
+            return d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4) - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;
+        }
+        function jdnToGc(jdn) {
+            const a = jdn + 32044;
+            const b = Math.floor((4 * a + 3) / 146097);
+            const c = a - Math.floor(146097 * b / 4);
+            const d = Math.floor((4 * c + 3) / 1461);
+            const e = c - Math.floor(1461 * d / 4);
+            const m = Math.floor((5 * e + 2) / 153);
+            return {
+                day: e - Math.floor((153 * m + 2) / 5) + 1,
+                month: m + 3 - 12 * Math.floor(m / 10),
+                year: 100 * b + d - 4800 + Math.floor(m / 10)
+            };
+        }
+        function jdnToEc(jdn) {
+            const E = jdn - 1723856;
+            const r = E % 1461;
+            const n = (r % 365) + 365 * Math.floor(r / 1460);
+            return {
+                year: 4 * Math.floor(E / 1461) + Math.floor(r / 365) - Math.floor(r / 1460),
+                month: Math.floor(n / 30) + 1,
+                day: (n % 30) + 1
+            };
+        }
+        function ecToJdn(y, m, d) {
+            return 1724221 + 365 * (y - 1) + Math.floor(y / 4) + 30 * m + d - 31;
+        }
+        function ecMonthLength(y, m) {
+            if (m < 13) return 30;
+            return (y % 4 === 3) ? 6 : 5;
+        }
+
+        const today = new Date();
+        const currentEcYear = jdnToEc(gcToJdn(today.getFullYear(), today.getMonth() + 1, today.getDate())).year;
+
+        function makeFields(prefix) {
+            return {
+                hidden: document.getElementById('date_' + prefix),
+                gc: document.getElementById(prefix + '_gc'),
+                d: document.getElementById(prefix + '_ed'),
+                m: document.getElementById(prefix + '_em'),
+                y: document.getElementById(prefix + '_ey')
+            };
+        }
+        const fields = [makeFields('from'), makeFields('to')];
+
+        function fillOptions(select, items, placeholder) {
+            const keep = select.value;
+            select.innerHTML = '<option value="">' + placeholder + '</option>' +
+                items.map(i => '<option value="' + i.value + '">' + i.label + '</option>').join('');
+            if (keep && items.some(i => String(i.value) === keep)) select.value = keep;
+        }
+        function fillDays(f) {
+            const y = parseInt(f.y.value, 10);
+            const m = parseInt(f.m.value, 10);
+            const max = m ? ecMonthLength(y || 2019, m) : 30;
+            const items = [];
+            for (let i = 1; i <= max; i++) items.push({ value: i, label: i });
+            fillOptions(f.d, items, 'Day');
+        }
+        function initEcSelects(f) {
+            const years = [];
+            for (let y = currentEcYear + 1; y >= currentEcYear - 10; y--) years.push({ value: y, label: y });
+            fillOptions(f.y, years, 'Year');
+            fillOptions(f.m, EC_MONTHS.map((n, i) => ({ value: i + 1, label: n })), 'Month');
+            fillDays(f);
+            f.y.addEventListener('change', () => fillDays(f));
+            f.m.addEventListener('change', () => fillDays(f));
+        }
+
+        // Gregorian ISO (yyyy-mm-dd) -> both pickers
+        function setFromIso(f, iso) {
+            const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+            if (!match) {
+                f.gc.value = '';
+                f.y.value = ''; f.m.value = ''; fillDays(f); f.d.value = '';
+                return;
+            }
+            const gy = +match[1], gm = +match[2], gd = +match[3];
+            f.gc.value = iso;
+            const ec = jdnToEc(gcToJdn(gy, gm, gd));
+            if (![...f.y.options].some(o => o.value === String(ec.year))) {
+                f.y.insertAdjacentHTML('beforeend', '<option value="' + ec.year + '">' + ec.year + '</option>');
+            }
+            f.y.value = ec.year;
+            f.m.value = ec.month;
+            fillDays(f);
+            f.d.value = ec.day;
+        }
+
+        // current picker (in the active mode) -> Gregorian ISO
+        function readIso(f, mode) {
+            if (mode === 'gc') return f.gc.value || '';
+            const y = parseInt(f.y.value, 10), m = parseInt(f.m.value, 10), d = parseInt(f.d.value, 10);
+            if (!y || !m || !d) return '';
+            const g = jdnToGc(ecToJdn(y, m, d));
+            return g.year + '-' + pad(g.month) + '-' + pad(g.day);
+        }
+
+        const calInput = document.getElementById('cal_mode');
+        const buttons = form.querySelectorAll('.cal-btn');
+
+        function setMode(mode, convert) {
+            if (convert) {
+                const previous = form.dataset.cal;
+                fields.forEach(f => setFromIso(f, readIso(f, previous)));
+            }
+            form.dataset.cal = mode;
+            calInput.value = mode;
+            buttons.forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+        }
+
+        fields.forEach(initEcSelects);
+        fields.forEach(f => setFromIso(f, f.hidden.value));
+        setMode(form.dataset.cal === 'gc' ? 'gc' : 'ec', false);
+        buttons.forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode, true)));
+
+        form.addEventListener('submit', function () {
+            const mode = form.dataset.cal;
+            let from = readIso(fields[0], mode);
+            let to = readIso(fields[1], mode);
+            if (from && to && from > to) { const t = from; from = to; to = t; }  // keep the range valid
+            fields[0].hidden.value = from;
+            fields[1].hidden.value = to;
+        });
+    })();
+    </script>
+</body>
+</html>

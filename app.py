@@ -670,6 +670,7 @@ class Feedback(db.Model):
     # Which enrolled fingerprint (WebAuthn credential id) submitted this
     # record. Used to enforce "one feedback per fingerprint per day".
     fingerprint_credential_id = db.Column(db.String(255), nullable=True, index=True)
+    tags = db.Column(db.String(300), nullable=True)   # comma-separated comment tags
     timestamp = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -979,6 +980,10 @@ def _default_sub_service_rows():
         _DefaultRow(service_key=s, sub_service_key=k, sub_service_name=n, amharic_name=a)
         for s, items in DEFAULT_SUB_SERVICES.items() for (k, n, a) in items
     ]
+
+
+import kiosk_extras
+kiosk_extras.prepare(globals())   # new services (Transport, Cafeteria)
 
 
 def init_db():
@@ -1588,7 +1593,7 @@ def generate_excel_report(records, base_url=""):
 
     ws.append(["Ethiopian Federal Police - Feedback Management Report"])
     ws.cell(row=1, column=1).font = title_font
-    ws.append([f"Generated on: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Total Records: {len(records)}"])
+    ws.append([f"Generated on: {format_dual_datetime_text(datetime.utcnow(), sep=' | ')} | Total Records: {len(records)}"])
     ws.cell(row=2, column=1).font = meta_font
     ws.append([])
 
@@ -1705,7 +1710,7 @@ def generate_word_report(records, base_url=""):
 
     sub_p = doc.add_paragraph()
     sub_run = sub_p.add_run(
-        f"Feedback System Audit Report\nGenerated: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Records Found: {len(records)}"
+        f"Feedback System Audit Report\nGenerated: {format_dual_datetime_text(datetime.utcnow(), sep=' | ')} | Records Found: {len(records)}"
     )
     sub_run.font.size = Pt(10)
     sub_run.font.italic = True
@@ -1815,7 +1820,7 @@ def generate_pdf_report(records, base_url=""):
 
     elements.append(Paragraph("Ethiopian Federal Police - Feedback Management Report", title_style))
     elements.append(Paragraph(
-        f"Export Date: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Total Filtered Records: {len(records)}",
+        f"Export Date: {format_dual_datetime_text(datetime.utcnow(), sep=' | ')} | Total Filtered Records: {len(records)}",
         subtitle_style
     ))
     elements.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor('#1B2A4A'), spaceAfter=15))
@@ -2157,7 +2162,6 @@ def authenticate_fingerprint():
 
 
 @app.route('/api/fingerprint/register', methods=['POST'])
-@app.route('/api/fingerprint/scan', methods=['POST'])  # legacy path, kept working
 def register_fingerprint():
     """Registers a brand-new fingerprint (WebAuthn 'create' response)."""
     try:
@@ -3325,6 +3329,9 @@ def health_check_detail():
     session['health_visits'] = int(session.get('health_visits', 0)) + 1
     info["session_visits"] = session['health_visits']
     return jsonify(info)
+
+
+kiosk_extras.finish(globals())   # fingerprint gate, audit IP/device, tags, help desk sync
 
 
 if __name__ == '__main__':

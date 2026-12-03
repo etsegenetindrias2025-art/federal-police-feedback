@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Biometric Authentication | Ethiopian Federal Police</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome for Fingerprint Icon -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background-color: #030712;
+            color: #ffffff;
+            position: relative;
+            overflow-x: hidden;
+            padding: 40px 20px;
+        }
+
+        /* Background Blur Overlay */
+        body::before {
+            content: '';
+            position: fixed;
+            top: -15px;
+            left: -15px;
+            width: calc(100% + 30px);
+            height: calc(100% + 30px);
+            background-image: url("{{ url_for('static', filename='images/background.png') }}");
+            background-repeat: repeat;
+            background-position: center center;
+            background-size: 520px;
+            filter: blur(14px) brightness(0.45);
+            -webkit-filter: blur(14px) brightness(0.45);
+            z-index: -1;
+        }
+
+        /* Top Header Navbar */
+        .top-navbar {
+            position: absolute;
+            top: 25px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            z-index: 10;
+        }
+
+        .header-logo {
+            height: 72px;
+            width: auto;
+            object-fit: contain;
+            filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.9));
+        }
+
+        .header-text { display: flex; flex-direction: column; text-align: left; }
+
+        .header-title {
+            color: #d97706;
+            font-weight: 800;
+            font-size: 1.35rem;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+        }
+
+        .header-subtitle {
+            color: #3b82f6;
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin-top: 2px;
+            text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+        }
+
+        /* Side-by-Side Flex Container */
+        .main-container {
+            display: flex;
+            justify-content: center;
+            align-items: stretch;
+            gap: 30px;
+            width: 100%;
+            max-width: 960px;
+            margin-top: 70px;
+            z-index: 2;
+        }
+
+        /* Unified Glassmorphic Card Styling */
+        .auth-card {
+            background: rgba(10, 15, 28, 0.75);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 24px;
+            flex: 1;
+            padding: 42px 32px;
+            text-align: center;
+            box-shadow: 0 40px 80px rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .card-title { font-size: 1.5rem; font-weight: 700; color: #ffffff; margin-bottom: 12px; }
+
+        .card-subtitle { color: #94a3b8; font-size: 0.88rem; line-height: 1.5; margin-bottom: 30px; }
+
+        /* Scanner Pad Box */
+        .scanner-box {
+            width: 140px;
+            height: 160px;
+            margin: 0 auto 25px auto;
+            background: rgba(4, 8, 18, 0.9);
+            border: 2px solid #00b4d8;
+            border-radius: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 0 25px rgba(0, 180, 216, 0.4), inset 0 0 15px rgba(0, 180, 216, 0.2);
+            transition: all 0.3s ease;
+        }
+
+        .scanner-box:hover {
+            border-color: #00e5ff;
+            box-shadow: 0 0 35px rgba(0, 229, 255, 0.6), inset 0 0 20px rgba(0, 229, 255, 0.3);
+            transform: scale(1.02);
+        }
+
+        /* Laser Scan Beam Animation */
+        .scanner-box.scanning::after {
+            content: '';
+            position: absolute;
+            top: -40px;
+            left: 0;
+            width: 100%;
+            height: 40px;
+            background: linear-gradient(to bottom, rgba(0, 229, 255, 0), rgba(0, 229, 255, 0.75));
+            border-bottom: 2px solid #00e5ff;
+            box-shadow: 0 0 18px #00e5ff;
+            animation: scanMove 1.2s ease-in-out infinite;
+        }
+
+        @keyframes scanMove {
+            0% { top: -40px; }
+            50% { top: 100%; }
+            100% { top: -40px; }
+        }
+
+        .fingerprint-icon {
+            font-size: 82px;
+            color: #00e5ff;
+            filter: drop-shadow(0 0 12px rgba(0, 229, 255, 0.9));
+        }
+
+        /* Simulated scan: green "verified" state + status text */
+        .scanner-box.verified {
+            border-color: #22c55e;
+            box-shadow: 0 0 35px rgba(34, 197, 94, 0.6), inset 0 0 20px rgba(34, 197, 94, 0.3);
+        }
+        .scanner-box.verified .fingerprint-icon {
+            color: #22c55e;
+            filter: drop-shadow(0 0 12px rgba(34, 197, 94, 0.9));
+        }
+        .scan-status {
+            min-height: 20px;
+            margin-bottom: 18px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #38bdf8;
+        }
+
+        /* Sensor Pill Button */
+        .sensor-btn {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 50px;
+            padding: 10px 22px;
+            color: #cbd5e1;
+            font-size: 0.8rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            width: 100%;
+        }
+
+        .sensor-btn:hover { background: rgba(30, 41, 59, 0.8); color: #ffffff; }
+
+        /* QR Card Styles */
+        .qr-image-wrapper {
+            background: #ffffff;
+            padding: 12px;
+            border-radius: 14px;
+            display: inline-block;
+            margin: 15px auto;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .qr-code-img { width: 150px; height: 150px; object-fit: contain; display: block; }
+
+        .qr-footer-text { color: #38bdf8; font-size: 0.78rem; font-weight: 500; margin-top: 10px; }
+
+        /* Voice buttons (replay the welcome message) */
+        .voice-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            justify-content: center;
+            margin-top: 26px;
+            z-index: 2;
+        }
+
+        .voice-btn {
+            background: rgba(10, 15, 28, 0.75);
+            border: 1px solid rgba(217, 119, 6, 0.45);
+            color: #fbbf24;
+            padding: 8px 16px;
+            border-radius: 10px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+
+        .voice-btn:hover { background: rgba(217, 119, 6, 0.25); transform: translateY(-2px); }
+
+        /* Responsive Breakpoint for Mobile */
+        @media (max-width: 768px) {
+            .main-container { flex-direction: column; align-items: center; }
+            .auth-card { width: 100%; max-width: 440px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Top Header -->
+    <div class="top-navbar">
+        <img src="{{ url_for('static', filename='images/police_logo.png') }}" alt="Federal Police Logo" class="header-logo">
+        <div class="header-text">
+            <span class="header-title">ETHIOPIAN FEDERAL POLICE</span>
+            <span class="header-subtitle">Citizen Feedback & Kiosk Verification System</span>
+        </div>
+    </div>
+
+    <!-- Main Side-by-Side Container -->
+    <div class="main-container">
+
+        <!-- Left Card: Biometric Authentication -->
+        <div class="auth-card">
+            <div>
+                <h1 class="card-title">Biometric Authentication</h1>
+                <p class="card-subtitle">Please place your thumb or finger on the scanner pad below</p>
+
+                <!-- Fingerprint Scanner Box -->
+                <div class="scanner-box" id="scannerBox" onclick="scanFingerprint()">
+                    <i class="fa-solid fa-fingerprint fingerprint-icon"></i>
+                </div>
+                <p class="scan-status" id="scanStatus"></p>
+            </div>
+
+            <!-- Sensor Info Pill Button -->
+            <button class="sensor-btn" onclick="scanFingerprint()">
+                <span>👇</span>
+                <span>Touch pad or place finger on physical sensor</span>
+            </button>
+        </div>
+
+        <!-- Right Card: Instant Mobile QR Access -->
+        <div class="auth-card">
+            <div>
+                <h2 class="card-title">Instant Mobile QR Access</h2>
+                <p class="card-subtitle">Scan this QR code with your smartphone camera to open the feedback portal instantly.</p>
+
+                <!-- QR Image Box -->
+                <div class="qr-image-wrapper">
+                    <img src="{{ url_for('static', filename='images/project_qr.png') }}" alt="Scan QR Code" class="qr-code-img">
+                </div>
+            </div>
+
+            <p class="qr-footer-text">ℹ️ Direct mobile browser redirection</p>
+        </div>
+
+    </div>
+
+    <!-- Welcome voice: plays automatically (English, Amharic, Afan Oromo). These buttons play it again. -->
+    <div class="voice-bar">
+        <button type="button" class="voice-btn" onclick="playEnglish(WELCOME_EN)">🔊 English</button>
+        <button type="button" class="voice-btn" onclick="playVoice('am', 'finger')">🔊 አማርኛ</button>
+        <button type="button" class="voice-btn" onclick="playVoice('om', 'finger')">🔊 Afaan Oromoo</button>
+    </div>
+
+    <script>
+        /* ------------------------------------------------------------
+           VOICE GUIDE  (built into this page, no extra file needed)
+           - Amharic    : your recordings in static/audio/Am/
+           - Afan Oromo : your recordings in static/audio/Om/   (the old folder static/audio/afan.or/ is tried as a backup).
+           The same folders under /audio/ (the Vercel "public" folder) are also tried.
+           - English    : browser AI voice (speechSynthesis)
+
+           To change a recording, only edit the file names below
+           (write the name without ".m4a"). A list like ['Service-or', 'Service or']
+           means: try the first name, and if it is not found try the next one.
+        ------------------------------------------------------------ */
+        const VOICE_DEBUG = true;   // shows a red message on screen when a recording cannot be played. Set to false when everything works.
+
+        const VOICE = {
+            am: {
+                folders: ['/static/audio/Am/', '/audio/Am/'],
+                files: { finger: ['Finger-am', 'Finger am'], language: 'Language', service: 'Service-1', rate: 'Rate', comment: 'Comment', thanks: 'Thanks-1' }
+            },
+            om: {
+                folders: ['/static/audio/Om/', '/static/audio/afan.or/', '/audio/Om/'],
+                files: { finger: 'Fingure', language: 'Kuankua', service: ['Service-or', 'Service or'], rate: ['Rate-or', 'Rate or'], comment: ['Comment-or', 'Comment or'], thanks: 'Th-1' }
+            }
+        };
+
+        let currentAudio = null;
+        let currentResolve = null;
+        let playToken = 0;
+        let audioBlocked = false;   // becomes true if the browser refuses to play sound before the first touch
+
+        function voiceDebug(message) {
+            console.error(message);
+            if (!VOICE_DEBUG) return;
+            let box = document.getElementById('voice-debug');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'voice-debug';
+                box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#7f1d1d;color:#fff;padding:10px 14px;border-radius:10px;font:12px/1.4 monospace;word-break:break-all;white-space:pre-line';
+                document.body.appendChild(box);
+            }
+            box.textContent = message;
+            clearTimeout(box._timer);
+            box._timer = setTimeout(() => box.remove(), 9000);
+        }
+
+        function stopAllVoice() {
+            playToken++;
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+            if (currentResolve) { const done = currentResolve; currentResolve = null; done(); }
+        }
+
+        // Plays one file. Resolves true if it played (or was cancelled / blocked), false if the file could not be played.
+        function playUrl(url, token) {
+            return new Promise(resolve => {
+                if (token !== playToken) return resolve(true);
+                const audio = new Audio(url);
+                currentAudio = audio;
+                currentResolve = () => resolve(true);
+                audio.onended = () => resolve(true);
+                audio.onerror = () => resolve(false);
+                audio.play().catch(err => {
+                    if (err && err.name === 'NotAllowedError') { audioBlocked = true; resolve(true); }
+                    else resolve(false);
+                });
+            });
+        }
+
+        // Asks the server about each file we tried, so the red message says WHY it failed (404 = missing, 200 = exists but cannot be decoded)
+        async function explainFailure(tried) {
+            const lines = await Promise.all(tried.map(async url => {
+                try {
+                    const r = await fetch(url, { method: 'HEAD' });
+                    return `${url}  ->  HTTP ${r.status}${r.ok ? ' (file exists, but this browser cannot play it)' : ' (not found on server)'}`;
+                } catch (e) {
+                    return `${url}  ->  network error`;
+                }
+            }));
+            voiceDebug('Cannot play audio:\n' + lines.join('\n'));
+        }
+
+        async function playFile(cfg, candidates, token) {
+            const names = Array.isArray(candidates) ? candidates : [candidates];
+            const tried = [];
+            for (const folder of cfg.folders) {
+                for (const name of names) {
+                    const url = encodeURI(`${folder}${name}.m4a`);   // encodeURI handles file names with spaces
+                    tried.push(url);
+                    if (await playUrl(url, token)) return;
+                }
+            }
+            if (token === playToken) explainFailure(tried.filter(u => !u.includes('%20')));   // keep the red message short
+        }
+
+        // Plays recordings in order, e.g. playVoice('om', 'rate', 'comment')
+        async function playVoice(langCode, ...keys) {
+            stopAllVoice();
+            const token = playToken;
+            const cfg = VOICE[langCode];
+            if (!cfg) return;
+            for (const key of keys) {
+                if (token !== playToken) return;
+                if (!cfg.files[key]) { console.warn(`No "${key}" recording set for "${langCode}"`); continue; }
+                await playFile(cfg, cfg.files[key], token);
+            }
+        }
+
+        // English AI voice. Returns a Promise that resolves when the speech has finished.
+        function playEnglish(text) {
+            return new Promise(resolve => {
+                if (!('speechSynthesis' in window)) {
+                    voiceDebug('This browser has no text-to-speech.');
+                    return resolve();
+                }
+                stopAllVoice();
+                const token = playToken;
+                // small delay: some browsers drop speak() when it comes right after cancel()
+                setTimeout(() => {
+                    if (token !== playToken) return resolve();
+                    const timer = setTimeout(resolve, Math.max(6000, text.length * 120));   // safety net
+                    const finish = () => { clearTimeout(timer); resolve(); };
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.lang = 'en-US';
+                    utterance.rate = 0.92;
+                    utterance.onend = finish;
+                    utterance.onerror = (e) => { if (e.error === 'not-allowed') audioBlocked = true; finish(); };
+                    window.speechSynthesis.speak(utterance);
+                }, 150);
+            });
+        }
+    </script>
+
+    <script>
+        /* ------------------------------------------------------------
+           AUTOMATIC WELCOME VOICE
+           English (AI voice) -> Amharic (Finger am) -> Afan Oromo (Fingure)
+        ------------------------------------------------------------ */
+        // true when the server runs with FINGERPRINT_DEMO_MODE=1 (for presentations on a PC with no fingerprint sensor)
+        const DEMO_MODE = JSON.parse('{{ "true" if demo_mode else "false" }}');
+
+        const WELCOME_EN = 'Welcome to the Ethiopian Federal Police Customer Satisfaction Monitoring System. Thank you for sharing your feedback. Please place your finger on the scanner pad, or scan the QR code with your phone.';
+
+        async function playWelcomeAll() {
+            audioBlocked = false;
+            await playEnglish(WELCOME_EN);
+            if (audioBlocked) return false;
+            await playVoice('am', 'finger');
+            if (audioBlocked) return false;
+            await playVoice('om', 'finger');
+            return !audioBlocked;
+        }
+
+        // Browsers may block sound until the first touch. If that happens, start the welcome on the first touch
+        // (a touch on the scanner or on the voice buttons does not count).
+        function armFirstTouch() {
+            const handler = (e) => {
+                if (e.target.closest('#scannerBox, .sensor-btn, .voice-bar')) return;
+                document.removeEventListener('pointerdown', handler);
+                playWelcomeAll();
+            };
+            document.addEventListener('pointerdown', handler);
+        }
+
+        window.addEventListener('load', async () => {
+            const played = await playWelcomeAll();
+            if (!played) armFirstTouch();
+        });
+
+        /* ------------------------------------------------------------
+           FINGERPRINT LOGIC (unchanged)
+        ------------------------------------------------------------ */
+        function b64urlToBuf(s) {
+            const p = '='.repeat((4 - s.length % 4) % 4);
+            const raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/'));
+            const buf = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+            return buf.buffer;
+        }
+        function bufToB64url(buf) {
+            let str = '';
+            new Uint8Array(buf).forEach(b => str += String.fromCharCode(b));
+            return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+
+        // Tries to recognize a fingerprint that's already enrolled on this kiosk.
+        // Returns the /api/fingerprint/authenticate response on success, or null if nothing matched.
+        async function tryAuthenticate(chal) {
+            if (!chal.knownCredentialIds || chal.knownCredentialIds.length === 0) {
+                return null;
+            }
+            try {
+                const assertion = await navigator.credentials.get({
+                    publicKey: {
+                        challenge: b64urlToBuf(chal.challenge),
+                        allowCredentials: chal.knownCredentialIds.map(id => ({
+                            id: b64urlToBuf(id),
+                            type: 'public-key'
+                        })),
+                        userVerification: 'required',
+                        timeout: 30000
+                    }
+                });
+
+                const res = await fetch('/api/fingerprint/authenticate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        credentialId: bufToB64url(assertion.rawId),
+                        clientDataJSON: bufToB64url(assertion.response.clientDataJSON),
+                        authenticatorData: bufToB64url(assertion.response.authenticatorData)
+                    })
+                });
+                const result = await res.json();
+                return result.status === 'success' ? result : null;
+            } catch (err) {
+                // No matching credential for this finger (or the user cancelled) -- treat as "new person".
+                return null;
+            }
+        }
+
+        // Enrolls a brand-new fingerprint (only when tryAuthenticate() found no match).
+        async function registerFingerprint(chal) {
+            const credential = await navigator.credentials.create({
+                publicKey: {
+                    challenge: b64urlToBuf(chal.challenge),
+                    rp: { name: chal.rpName, id: chal.rpId },
+                    user: {
+                        id: crypto.getRandomValues(new Uint8Array(16)),
+                        name: 'kiosk-guest',
+                        displayName: 'Kiosk Guest'
+                    },
+                    pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+                    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
+                    timeout: 60000,
+                    attestation: 'none'
+                }
+            });
+
+            const res = await fetch('/api/fingerprint/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    credentialId: bufToB64url(credential.rawId),
+                    clientDataJSON: bufToB64url(credential.response.clientDataJSON),
+                    authenticatorData: bufToB64url(credential.response.getAuthenticatorData())
+                })
+            });
+            return res.json();
+        }
+
+        // DEMO: simulates a fingerprint scan (animation + server-side demo identity), then opens the language page
+        let demoScanning = false;
+        async function simulateFingerprint() {
+            if (demoScanning) return;
+            demoScanning = true;
+            const scannerBox = document.getElementById('scannerBox');
+            const status = document.getElementById('scanStatus');
+            scannerBox.classList.remove('verified');
+            scannerBox.classList.add('scanning');
+            status.textContent = 'Scanning...';
+            try {
+                await new Promise(resolve => setTimeout(resolve, 1400));
+                const res = await fetch('/api/fingerprint/demo', { method: 'POST' });
+                const result = await res.json();
+                if (result.status !== 'success') throw new Error(result.message || 'Demo scan failed.');
+
+                scannerBox.classList.remove('scanning');
+                scannerBox.classList.add('verified');
+                status.textContent = '✓ Fingerprint verified';
+                await new Promise(resolve => setTimeout(resolve, 800));
+                window.location.href = '/welcome';
+            } catch (err) {
+                console.error(err);
+                scannerBox.classList.remove('scanning');
+                status.textContent = '';
+                alert(err.message || 'Demo scan failed.');
+                demoScanning = false;
+            }
+        }
+
+        async function scanFingerprint() {
+            stopAllVoice();   // stop the welcome voice while scanning
+            if (DEMO_MODE) return simulateFingerprint();
+            const scannerBox = document.getElementById('scannerBox');
+            scannerBox.classList.add('scanning');
+            try {
+                const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+                if (!available) {
+                    alert('No fingerprint/biometric sensor found on this device.');
+                    return;
+                }
+
+                // Step 1: get a challenge + the fingerprints already enrolled on this kiosk, and try to recognize this finger.
+                let chal = await (await fetch('/api/fingerprint/challenge')).json();
+                let result = await tryAuthenticate(chal);
+
+                // Step 2: no match -- this is a new person. The challenge was one-time-use, so fetch a fresh one.
+                if (!result) {
+                    chal = await (await fetch('/api/fingerprint/challenge')).json();
+                    result = await registerFingerprint(chal);
+                }
+
+                if (result.status !== 'success') {
+                    alert(result.message || 'Verification failed. Please try again.');
+                    return;
+                }
+
+                if (result.alreadySubmittedToday) {
+                    // Recognized, but this finger has already given feedback today.
+                    window.location.href = '/thank-you?message=limit';
+                    return;
+                }
+
+                window.location.href = '/welcome';
+            } catch (err) {
+                console.error(err);
+                alert('Fingerprint scan cancelled or failed.');
+            } finally {
+                scannerBox.classList.remove('scanning');
+            }
+        }
+    </script>
+</body>
+</html>

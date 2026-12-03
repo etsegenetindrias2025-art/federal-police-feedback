@@ -239,6 +239,16 @@
             }
         }
     </style>
+<style>
+        .tag-box { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .tag-chip { background: rgba(99,102,241,.18); border: 1px solid rgba(99,102,241,.45); color: #c7d2fe; border-radius: 20px; padding: 2px 4px 2px 10px; font-size: 12px; font-weight: 600; }
+        .tag-chip[data-tag="urgent"] { background: rgba(239,68,68,.18); border-color: rgba(239,68,68,.5); color: #fca5a5; }
+        .tag-chip[data-tag="resolved"], .tag-chip[data-tag="praise"] { background: rgba(16,185,129,.16); border-color: rgba(16,185,129,.45); color: #6ee7b7; }
+        .tag-x { background: none; border: 0; color: inherit; cursor: pointer; font-size: 14px; padding: 0 6px; }
+        .tag-add, .tag-filter { background: #030712; color: #e5e7eb; border: 1px dashed #475569; border-radius: 20px; font-size: 12px; padding: 3px 8px; }
+        .tag-filter { border-style: solid; border-radius: 10px; padding: 8px 12px; }
+        @media print { .tag-add, .tag-x, .tag-filter { display: none !important; } .tag-chip { color: #000 !important; background: none !important; border: 1px solid #999 !important; } }
+    </style>
 </head>
 <body>
 
@@ -452,6 +462,12 @@
                 </div>
                 {% endif %}
 
+                <div style="margin-bottom:14px">
+                    <select id="tagFilter" class="tag-filter" aria-label="Filter by tag">
+                        <option value="">All tags</option><option value="__none">Untagged</option>
+                        {% for o in ['urgent','complaint','praise','suggestion','follow-up','resolved'] %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
+                    </select>
+                </div>
                 <table>
                     <thead>
                         <tr>
@@ -507,6 +523,10 @@
                                 </td>
                                 <td>
                                     <div class="comment-text">{{ fb.comment if fb.comment else 'No comment provided.' }}</div>
+                                    <div class="tag-box" data-id="{{ fb.id }}" data-tags="{{ fb.tags or '' }}">
+                                        {% for tg in (fb.tags or '').split(',') if tg %}<span class="tag-chip" data-tag="{{ tg }}">{{ tg }}<button type="button" class="tag-x" title="Remove tag">&times;</button></span>{% endfor %}
+                                        <select class="tag-add" aria-label="Add tag"><option value="">+ Tag</option>{% for o in ['urgent','complaint','praise','suggestion','follow-up','resolved'] %}<option value="{{ o }}">{{ o }}</option>{% endfor %}<option value="__new">Other...</option></select>
+                                    </div>
                                 </td>
                                 <td>
                                     {# Voice clips are stored in the database and streamed by /admin/audio/<id> #}
@@ -973,6 +993,50 @@
             if (from && to && from > to) { const t = from; from = to; to = t; }  // keep the range valid
             fields[0].hidden.value = from;
             fields[1].hidden.value = to;
+        });
+    })();
+    </script>
+<script>
+    // ===== Comment tags =====
+    (function () {
+        function render(box, tags) {
+            box.querySelectorAll('.tag-chip').forEach(e => e.remove());
+            const sel = box.querySelector('.tag-add');
+            tags.forEach(t => {
+                const chip = document.createElement('span'); chip.className = 'tag-chip'; chip.dataset.tag = t; chip.textContent = t;
+                const x = document.createElement('button'); x.type = 'button'; x.className = 'tag-x'; x.title = 'Remove tag'; x.textContent = '\u00d7';
+                chip.appendChild(x); box.insertBefore(chip, sel);
+            });
+            box.dataset.tags = tags.join(',');
+            applyFilter();
+        }
+        async function send(box, tag, action) {
+            const fd = new FormData(); fd.append('tag', tag); fd.append('action', action);
+            try {
+                const r = await fetch('/admin/tag/' + box.dataset.id, { method: 'POST', body: fd, credentials: 'same-origin' });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok || !d.ok) throw new Error(d.error || 'Could not save the tag.');
+                render(box, d.tags);
+            } catch (err) { alert(err.message); }
+        }
+        function applyFilter() {
+            const f = document.getElementById('tagFilter').value;
+            document.querySelectorAll('#report-table-body tr').forEach(row => {
+                const box = row.querySelector('.tag-box'); if (!box) return;
+                const tags = (box.dataset.tags || '').split(',').filter(Boolean);
+                row.style.display = !f || (f === '__none' ? tags.length === 0 : tags.includes(f)) ? '' : 'none';
+            });
+        }
+        document.addEventListener('click', e => {
+            if (!e.target.classList.contains('tag-x')) return;
+            const chip = e.target.closest('.tag-chip'); send(chip.closest('.tag-box'), chip.dataset.tag, 'remove');
+        });
+        document.addEventListener('change', e => {
+            if (e.target.id === 'tagFilter') return applyFilter();
+            if (!e.target.classList.contains('tag-add')) return;
+            let tag = e.target.value; e.target.value = '';
+            if (tag === '__new') tag = (prompt('Tag name (max 30 letters):') || '').trim();
+            if (tag) send(e.target.closest('.tag-box'), tag, 'add');
         });
     })();
     </script>

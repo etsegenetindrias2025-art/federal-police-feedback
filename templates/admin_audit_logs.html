@@ -1,85 +1,50 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<title>Audit Logs - Ethiopian Federal Police</title>
-<style>
-  * { margin:0; padding:0; box-sizing:border-box; }
-  body { font-family:'Segoe UI', Arial, sans-serif; background:#0b1622; color:#e6edf3; }
-  header {
-    display:flex; justify-content:space-between; align-items:center;
-    padding:20px 40px; background:#0f1e2e; border-bottom:1px solid #1c2c3d;
-  }
-  header h1 { font-size:16px; color:#fff; display:flex; align-items:center; gap:8px; }
-  .back-btn, .return-btn {
-    background:#16283b; color:#cfe4f7; border:1px solid #244b6b;
-    padding:8px 16px; border-radius:6px; text-decoration:none; font-size:13px;
-  }
-  .back-btn:hover, .return-btn:hover { background:#1d3a55; }
-  main { max-width:1100px; margin:30px auto; padding:0 20px 60px; }
-  .return-btn { display:inline-block; margin-bottom:20px; }
-  .card { background:#0f1e2e; border:1px solid #1c2c3d; border-radius:8px; padding:24px; }
-  .card h2 { color:#f2b544; font-size:20px; margin-bottom:4px; }
-  .card p.desc { color:#8ea3b8; font-size:13px; margin-bottom:20px; }
-  table { width:100%; border-collapse:collapse; }
-  th {
-    text-align:left; font-size:12px; color:#7fa8c9; text-transform:uppercase;
-    letter-spacing:0.5px; padding:10px 12px; border-bottom:1px solid #1c2c3d;
-  }
-  td { padding:12px; font-size:14px; border-bottom:1px solid #16232f; color:#dbe6ef; vertical-align:middle; }
-  tr:hover td { background:#101d2b; }
-  .empty-row td { text-align:center; color:#7fa8c9; padding:40px 0; }
-
-  /* Dual calendar date cell (Ethiopian + Gregorian) */
-  .date-cell { line-height:1.6; white-space:nowrap; }
-  .date-eth { color:#f2b544; font-weight:600; font-size:13px; }
-  .date-greg { color:#cfe4f7; font-size:13px; }
-  .date-time { color:#8ea3b8; font-size:12px; }
-  .date-tag { display:inline-block; min-width:26px; text-align:center; margin-right:8px; padding:0 5px; border-radius:5px; font-size:10px; font-weight:800; letter-spacing:0.5px; background:rgba(255,255,255,0.08); color:#8ea3b8; }
-  .date-eth .date-tag { background:rgba(242,181,68,0.18); color:#f2b544; }
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Audit Log - {{ admin_title }}</title>
+    <style>
+        body { font-family: Segoe UI, Arial, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
+        h1 { font-size: 20px; color: #fbbf24; margin: 0 0 4px; }
+        .meta { color: #94a3b8; font-size: 13px; margin-bottom: 14px; }
+        .meta a { color: #fbbf24; }
+        input { padding: 8px 12px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #fff; width: 100%; max-width: 360px; margin-bottom: 12px; }
+        .wrap { overflow-x: auto; }
+        table { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 900px; }
+        th, td { border-bottom: 1px solid #1e293b; padding: 8px; text-align: left; vertical-align: top; }
+        th { background: #1e293b; color: #fbbf24; position: sticky; top: 0; }
+        .failed { color: #fca5a5; font-weight: 700; } .success { color: #86efac; }
+        .dev { color: #94a3b8; }
+    </style>
 </head>
 <body>
-<header>
-  <h1>&#128737;&#65039; {{ 'Ethiopian Federal Police - Audit Logs' }}</h1>
-  <a class="back-btn" href="{{ url_for('admin_dashboard') }}">&larr; Dashboard</a>
-</header>
-<main>
-  <a class="return-btn" href="{{ url_for('admin_dashboard') }}">&larr; Return to Dashboard</a>
-  <div class="card">
-    <h2>&#128203; {{ 'System Audit Trail' if is_general_admin else 'My Activity Audit Trail' }}</h2>
-    <p class="desc">
-      {% if is_general_admin %}
-        Review all administrative actions and security history across the system.
-      {% else %}
-        Review your personal administrative actions and security history within the system.
-      {% endif %}
-    </p>
-    <table>
-      <thead>
-        <tr>
-          <th>Log ID</th>
-          <th>Admin User</th>
-          <th>Action Description</th>
-          <th>Timestamp (EC / GC)</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% if logs and logs|length > 0 %}
-          {% for log in logs %}
-          <tr>
-            <td>#{{ log.id }}</td>
-            <td>{{ log.admin_user }}</td>
-            <td>{{ log.action_description }}</td>
-            <td>{{ log.timestamp | dual_datetime }}</td>
-          </tr>
-          {% endfor %}
-        {% else %}
-          <tr class="empty-row"><td colspan="4">No audit logs recorded yet.</td></tr>
-        {% endif %}
-      </tbody>
+    <h1>{{ 'System audit trail' if is_general_admin else 'My activity audit trail' }}</h1>
+    <div class="meta">{{ admin_title }} &middot; {{ log_count }} records &middot; <a href="{{ url_for('admin_dashboard') }}">Back to dashboard</a></div>
+    <input id="q" type="search" placeholder="Search user, IP, device, action..." oninput="filterRows()">
+    <div class="wrap">
+    <table id="t">
+        <thead><tr><th>Date (EC | GC | time)</th><th>Admin</th><th>Action</th><th>IP address</th><th>Device</th><th>Request</th><th>Result</th></tr></thead>
+        <tbody>
+        {% for l in logs %}
+            <tr>
+                <td>{{ l.when }}</td>
+                <td>{{ l.admin_user }}</td>
+                <td>{{ l.action_description }}</td>
+                <td>{{ l.ip_address or '-' }}</td>
+                <td class="dev" title="{{ l.user_agent or '' }}">{{ l.device or '-' }}</td>
+                <td>{{ l.path or '-' }}</td>
+                <td class="{{ l.status or 'success' }}">{{ l.status or 'success' }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
     </table>
-  </div>
-</main>
+    </div>
+    <script>
+        function filterRows() {
+            const q = document.getElementById('q').value.toLowerCase();
+            document.querySelectorAll('#t tbody tr').forEach(r => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+        }
+    </script>
 </body>
 </html>
