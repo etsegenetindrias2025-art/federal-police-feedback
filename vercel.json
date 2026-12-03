@@ -4,7 +4,9 @@
     {
       "src": "app.py",
       "use": "@vercel/python",
-      "config": { "maxLambdaSize": "50mb" }
+      "config": {
+        "maxLambdaSize": "50mb"
+      }
     }
   ],
   "routes": [
@@ -12,5 +14,8 @@
       "src": "/(.*)",
       "dest": "app.py"
     }
+  ],
+  "regions": [
+    "iad1"
   ]
 }

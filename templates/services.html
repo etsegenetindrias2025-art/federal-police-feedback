@@ -242,7 +242,7 @@
         </div>
 
         <div class="header-section">
-            <img src="{{ url_for('static', filename='images/police_logo.png') }}" alt="Federal Police Logo" class="logo-img" onerror="this.src='https://upload.wikimedia.org/wikipedia/commons/2/2b/Emblem_of_Ethiop3.png'">
+            <img src="{{ url_for('static', filename='images/police_logo.png') }}" alt="Federal Police Logo" class="logo-img" onerror="this.style.display='none'">
             <h1 class="header-title">Ethiopian Federal Police</h1>
             <p class="header-subtitle">Citizen Feedback System</p>
         </div>
@@ -271,11 +271,8 @@
         <div class="voice-section">
             <p class="voice-title">Audio Assistance / የድምጽ እርዳታ</p>
             <div class="voice-buttons">
-                <!-- English: AI voice -->
                 <button onclick="playEnglish('Please select your preferred language.')" class="voice-btn" type="button">🔊 English</button>
-                <!-- Amharic: your recording (Language) -->
                 <button onclick="playVoice('am', 'language')" class="voice-btn" type="button">🔊 አማርኛ</button>
-                <!-- Afan Oromo: your recording (Kuankua) -->
                 <button onclick="playVoice('om', 'language')" class="voice-btn" type="button">🔊 Afaan Oromoo</button>
             </div>
         </div>
@@ -288,17 +285,12 @@
 
     <script>
         /* ------------------------------------------------------------
-           VOICE GUIDE  (built into this page, no extra file needed)
-           - Amharic    : your recordings in static/audio/Am/
-           - Afan Oromo : your recordings in static/audio/Om/   (the old folder static/audio/afan.or/ is tried as a backup).
-           The same folders under /audio/ (the Vercel "public" folder) are also tried.
+           VOICE GUIDE
+           - Amharic    : recordings in static/audio/Am/
+           - Afan Oromo : recordings in static/audio/Om/ (static/audio/afan.or/ as backup)
            - English    : browser AI voice (speechSynthesis)
-
-           To change a recording, only edit the file names below
-           (write the name without ".m4a"). A list like ['Service-or', 'Service or']
-           means: try the first name, and if it is not found try the next one.
         ------------------------------------------------------------ */
-        const VOICE_DEBUG = true;   // shows a red message on screen when a recording cannot be played. Set to false when everything works.
+        const VOICE_DEBUG = false;
 
         const VOICE = {
             am: {
@@ -314,7 +306,7 @@
         let currentAudio = null;
         let currentResolve = null;
         let playToken = 0;
-        let audioBlocked = false;   // becomes true if the browser refuses to play sound before the first touch
+        let audioBlocked = false;
 
         function voiceDebug(message) {
             console.error(message);
@@ -338,7 +330,6 @@
             if (currentResolve) { const done = currentResolve; currentResolve = null; done(); }
         }
 
-        // Plays one file. Resolves true if it played (or was cancelled / blocked), false if the file could not be played.
         function playUrl(url, token) {
             return new Promise(resolve => {
                 if (token !== playToken) return resolve(true);
@@ -354,7 +345,6 @@
             });
         }
 
-        // Asks the server about each file we tried, so the red message says WHY it failed (404 = missing, 200 = exists but cannot be decoded)
         async function explainFailure(tried) {
             const lines = await Promise.all(tried.map(async url => {
                 try {
@@ -372,15 +362,14 @@
             const tried = [];
             for (const folder of cfg.folders) {
                 for (const name of names) {
-                    const url = encodeURI(`${folder}${name}.m4a`);   // encodeURI handles file names with spaces
+                    const url = encodeURI(`${folder}${name}.m4a`);
                     tried.push(url);
                     if (await playUrl(url, token)) return;
                 }
             }
-            if (token === playToken) explainFailure(tried.filter(u => !u.includes('%20')));   // keep the red message short
+            if (token === playToken) explainFailure(tried.filter(u => !u.includes('%20')));
         }
 
-        // Plays recordings in order, e.g. playVoice('om', 'rate', 'comment')
         async function playVoice(langCode, ...keys) {
             stopAllVoice();
             const token = playToken;
@@ -393,7 +382,6 @@
             }
         }
 
-        // English AI voice. Returns a Promise that resolves when the speech has finished.
         function playEnglish(text) {
             return new Promise(resolve => {
                 if (!('speechSynthesis' in window)) {
@@ -402,10 +390,9 @@
                 }
                 stopAllVoice();
                 const token = playToken;
-                // small delay: some browsers drop speak() when it comes right after cancel()
                 setTimeout(() => {
                     if (token !== playToken) return resolve();
-                    const timer = setTimeout(resolve, Math.max(6000, text.length * 120));   // safety net
+                    const timer = setTimeout(resolve, Math.max(6000, text.length * 120));
                     const finish = () => { clearTimeout(timer); resolve(); };
                     const utterance = new SpeechSynthesisUtterance(text);
                     utterance.lang = 'en-US';
@@ -416,8 +403,7 @@
                 }, 150);
             });
         }
-    </script>
-    <script>
+
         window.addEventListener('DOMContentLoaded', () => {
             if (localStorage.getItem('welcome-theme') === 'light') applyLightTheme();
         });

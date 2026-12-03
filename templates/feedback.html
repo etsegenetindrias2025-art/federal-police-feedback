@@ -461,6 +461,8 @@
                 btnSubmit: "Submit & Complete",
                 errRating: "Please select a rating option before proceeding!",
                 alertMismatch: "Your written comment contradicts the rating selected! ‼️",
+                errScan: "Please scan your fingerprint first. Going back to the start...",
+                errGeneric: "Submission error. Please try again.",
                 successTitle: "Thank You! 😊",
                 successDesc: "Your feedback has been successfully recorded ✅"
             },
@@ -478,6 +480,8 @@
                 btnSubmit: "መዝግብ & ጨርስ",
                 errRating: "እባክዎ አስቀድመው የእርካታ ደረጃዎን ይምረጡ!",
                 alertMismatch: "የጻፉት አስተያየት ከሰጡት የእርካታ ደረጃ ጋር አይጣጣምም! ‼️",
+                errScan: "እባክዎ መጀመሪያ የጣት አሻራዎን ያስገቡ። ወደ መጀመሪያው ገጽ በመመለስ ላይ...",
+                errGeneric: "የመላክ ስህተት ተፈጥሯል። እባክዎ እንደገና ይሞክሩ።",
                 successTitle: "እናመሰግናለን! 😊",
                 successDesc: "አስተያየትዎ በጥሩ ሁኔታ ተመዝግቧል ✅"
             },
@@ -495,6 +499,8 @@
                 btnSubmit: "Galmeessii & Xumuri",
                 errRating: "Maaloo dura sadarkaa gammachuu keessanii filadhaa!",
                 alertMismatch: "Yaadni barreessitan sadarkaa filattan waliin hin deemu! ‼️",
+                errScan: "Maaloo dura maxxansa quba keessanii galchaa. Gara jalqabaatti deebi'aa jira...",
+                errGeneric: "Dogoggorri erguu irratti uumameera. Maaloo irra deebi'ii yaalaa.",
                 successTitle: "Galatoomaa! 😊",
                 successDesc: "Yaadni keessan sirriitti galmaa'eera ✅"
             }
@@ -646,17 +652,33 @@
             try {
                 const response = await fetch('/submit-feedback', {
                     method: 'POST',
+                    credentials: 'same-origin',          // always send the session cookie (fingerprint + language)
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         service: service,
                         sub_service: subServiceParam || 'General Service',
                         rating: emojiMap[selectedScore] || '😊',
-                        comment: rawComment
+                        comment: rawComment,
+                        lang: lang                       // the server answers in the same language
                     })
                 });
 
                 const data = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(data.message || 'Submission error. Please try again.');
+
+                if (!response.ok) {
+                    // This fingerprint already gave its one feedback today -> friendly page, not an error box
+                    if (data.limit) {
+                        window.location.href = `/thank-you?message=limit&lang=${encodeURIComponent(lang)}`;
+                        return;
+                    }
+                    // The fingerprint session is missing (cookie lost / expired) -> go back and scan again
+                    if (response.status === 403 && !data.blocked) {
+                        showAlert(data.message || t.errScan);
+                        setTimeout(() => { window.location.href = `/?lang=${encodeURIComponent(lang)}`; }, 3500);
+                        return;
+                    }
+                    throw new Error(data.message || t.errGeneric);
+                }
 
                 // Show the thank-you modal
                 const successModal = document.getElementById('success-modal');
@@ -677,16 +699,16 @@
 
             } catch (error) {
                 console.error('Error submitting feedback:', error);
-                showAlert(error.message || 'Submission error. Please try again.');
+                showAlert(error.message || t.errGeneric);
                 submitButton.disabled = false;
                 submitButton.classList.remove('opacity-60', 'cursor-not-allowed');
             }
         }
 
-        /* ---------- Back ---------- */
+        /* ---------- Back: to the service list (was: back to the fingerprint page) ---------- */
         function goBack() {
             stopAllVoice();
-            window.location.href = `/?lang=${encodeURIComponent(lang || 'am')}`;
+            window.location.href = `/services?lang=${encodeURIComponent(lang || 'am')}`;
         }
     </script>
 </body>

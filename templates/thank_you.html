@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Thank You - Ethiopian Federal Police</title>
+    <title>{{ t.thank_you_title }} - {{ t.org_name }}</title>
     <link rel="stylesheet" href="/static/css">
     <style>
         .thank-you-container {
@@ -40,14 +40,14 @@
         <div class="card thank-you-container">
             {% if message == 'limit' %}
                 <div class="success-icon limit">&#9200;</div>
-                <h2>You've Reached Your Limit</h2>
-                <p>You've submitted the maximum of 3 pieces of feedback for this session. ለአሁኑ የተፈቀደልዎትን 3 አስተያየቶች ጨርሰዋል።</p>
+                <h2>{{ t.limit_title }}</h2>
+                <p>{{ message_text }}</p>
             {% else %}
                 <div class="success-icon">&#10003;</div>
-                <h2>Thank You For Your Feedback!</h2>
-                <p>Your submission has been successfully received. We appreciate you helping us improve our public safety and citizen services.</p>
+                <h2>{{ t.thank_you_title }}</h2>
+                <p>{{ message_text }}</p>
             {% endif %}
-            <a href="/" class="btn btn-gold">Return to Home</a>
+            <a href="/" class="btn btn-gold">{{ t.return_home }}</a>
         </div>
     </div>
 

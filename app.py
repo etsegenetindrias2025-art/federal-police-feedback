@@ -266,7 +266,7 @@ except ImportError:
 # so templates just write  {{ t.choose_category }}  instead of hardcoding
 # English. JavaScript can fetch the same dictionary from /api/i18n.
 # ====================================================
-SUPPORTED_LANGS = ('am', 'en')
+SUPPORTED_LANGS = ('am', 'en', 'om')   # Amharic, English, Afaan Oromoo
 DEFAULT_LANG = 'am'
 
 UI_TEXT = {
@@ -307,6 +307,8 @@ UI_TEXT = {
         'scan_instruction': 'ለመቀጠል ጣትዎን በስካነሩ ላይ ያድርጉ።',
         'scan_success': 'የጣት አሻራ ታውቋል',
         'choose_language': 'ቋንቋ ይምረጡ',
+        'limit_title': 'ዛሬ አስተያየትዎን አስገብተዋል',
+        'return_home': 'ወደ መነሻ ተመለስ',
     },
     'en': {
         'org_name': 'Ethiopian Federal Police',
@@ -345,6 +347,48 @@ UI_TEXT = {
         'scan_instruction': 'Place your finger on the sensor to continue.',
         'scan_success': 'Fingerprint recognized',
         'choose_language': 'Choose your language',
+        'limit_title': "You've already given feedback today",
+        'return_home': 'Return to Home',
+    },
+    'om': {
+        'org_name': "Poolisii Federaalaa Itiyoophiyaa",
+        'experience_question': "Har'a muuxannoon keessan akkam ture?",
+        'choose_category': "Maaloo gosa tajaajilaa filadhaa",
+        'dark_mode': "Haala Dukkanaa",
+        'light_mode': "Haala Ifaa",
+        'back': "Duubatti",
+        'home': "Mana",
+        'continue': "Itti fufi",
+        'optional': "Filannoo",
+        'unlisted_title': "Tajaajila barbaaddan hin argine?",
+        'unlisted_help': "Tarreeffama armaan olii keessatti tajaajila barbaaddan yoo hin arganne, maaloo tajaajila ykn gaaffii keessan as irratti barreessaa.",
+        'unlisted_placeholder': "Maaloo tajaajila ykn gaaffii keessan as irratti barreessaa…",
+        'submit_request': "Gaaffii Ergi",
+        'audio_assistance': "GARGAARSA SAGALEE",
+        'english_guide': "Qajeelfama Ingliffaa",
+        'amharic_guide': "Qajeelfama Amaariffaa",
+        'kiosk_footer': "KIYOOSKII POOLISII FEDERAALAA V4.5",
+        'select_sub_service': "Maaloo kutaa tajaajilaa filadhaa",
+        'rating_title': "Maaloo tajaajila sadarkaa kenni",
+        'rating_1': "Baayyee Hin Gammanne",
+        'rating_2': "Hin Gammanne",
+        'rating_3': "Giddu galeessa",
+        'rating_4': "Gammadeera",
+        'rating_5': "Baayyee Gammadeera",
+        'comment_label': "Yaada keessan",
+        'comment_placeholder': "Yaada keessan as irratti barreessaa…",
+        'record_voice': "Sagalee Galmeessi",
+        'stop_recording': "Galmeessuu Dhaabi",
+        'submit_feedback': "Yaada Ergi",
+        'thank_you_title': "Galatoomaa!",
+        'thank_you_message': "Yaadni keessan ergameera. Tajaajila keenya fayyadamuu keessaniif galatoomaa!",
+        'limit_message': "Har'a yaada ergitaniirtu. Maaloo boru yaalaa.",
+        'scan_title': "Maaloo maxxansa quba keessanii galchaa",
+        'scan_instruction': "Itti fufuuf qubni keessan sensera irra kaa'aa.",
+        'scan_success': "Maxxansni quba beekameera",
+        'choose_language': "Afaan keessan filadhaa",
+        'limit_title': "Har'a yaada ergitaniirtu",
+        'return_home': "Gara Jalqabaatti Deebi'i",
     },
 }
 
@@ -374,6 +418,18 @@ MESSAGES = {
         'fp_recognized': 'Fingerprint recognized!',
         'fp_verified': 'Fingerprint verified!',
     },
+    'om': {
+        'fp_required': "Maaloo yaada kennuu dura maxxansa quba keessanii galchaa.",
+        'daily_limit': "Har'a maxxansa qubaa kanaan yaada ergitaniirtu. Maaloo boru yaalaa.",
+        'unlisted_empty': "Maaloo erguu dura tajaajila ykn yaada keessan ibsaa.",
+        'unlisted_ok': "Gaaffiin keessan milkaa'inaan ergameera!",
+        'blocked_threat': "⚠️ Ergaan keessan gadhee, jeequmsaa ykn jibba waan qabuuf ofumaan dhorkameera; hin ergamne.",
+        'blocked_profanity': "Jecha madaalawaa hin taane argameera. Maaloo kabajaan yaada keessan barreessaa.",
+        'success_title': "Galatoomaa! 😊",
+        'success_msg': "Ergaan keessan ergameera. Tajaajila keenya fayyadamuu keessaniif galatoomaa!",
+        'fp_recognized': "Maxxansni quba beekameera!",
+        'fp_verified': "Maxxansni quba mirkanaa'eera!",
+    },
 }
 
 # Citizen-facing Amharic names for the main service categories.
@@ -387,6 +443,18 @@ SERVICE_NAMES_AM = {
     'help_desk': 'የአይቲ እርዳታ ማዕከል',
     'other': 'አጠቃላይ ድጋፍ እና አስተዳደር',
     'additional_request': 'ተጨማሪ ጥያቄ',
+}
+
+SERVICE_NAMES_OM = {
+    'police_clearance': "Ragaa Poolisii fi Galmeewwan",
+    'complaint': "Qorannoo Yakkaa fi Komiiwwan",
+    'hospital': "Tajaajila Fayyaa",
+    'logistics': "Loojistiksii fi Bulchiinsa Konkolaataa",
+    'education_training': "Barnootaa fi Leenjii",
+    'hr': "Bulchiinsa Humna Namaa",
+    'help_desk': "Giddugala Gargaarsa IT",
+    'other': "Deeggarsa Waliigalaa fi Bulchiinsa",
+    'additional_request': "Gaaffii Dabalataa",
 }
 
 # "additional_request" is where unlisted requests are STORED, but it is
@@ -814,6 +882,105 @@ def ensure_feedback_schema():
         db.session.commit()
 
 
+# ----------------------------------------------------
+# BUILT-IN SERVICE LIST
+# Used to fill an empty database, AND shown to citizens whenever the
+# database is empty or cannot be reached, so the citizen pages never
+# end up with an empty / broken service list.
+# ----------------------------------------------------
+DEFAULT_SERVICES = [
+    ("police_clearance", "Police Clearance"),
+    ("complaint", "Complaint"),
+    ("hospital", "Hospital"),
+    ("logistics", "Logistics"),
+    ("education_training", "Education & Training"),
+    ("hr", "Human Resources"),
+    ("help_desk", "IT Help Desk"),
+    ("other", "Other")
+]
+
+DEFAULT_SUB_SERVICES = {
+    "police_clearance": [
+        ("new_clearance", "New Police Clearance", "አዲስ የፖሊስ ክሊራንስ"),
+        ("renewal", "Renewal", "እድሳት"),
+        ("criminal_record", "Criminal Record Verification", "የወንጀል መዝገብ ማረጋገጫ"),
+        ("fingerprint", "Fingerprint Registration", "የጣት አሻራ ምዝገባ"),
+        ("document_collection", "Document Collection", "ሰነድ መሰብሰብ")
+    ],
+    "complaint": [
+        ("crime_complaint", "Crime Complaint Registration", "የወንጀል ቅሬታ ምዝገባ"),
+        ("public_office", "Public Complaint Office", "የህዝብ ቅሬታ ቢሮ"),
+        ("online_followup", "Online Complaint Follow-up", "የመስመር ላይ ቅሬታ ክትትል"),
+        ("investigation", "Investigation", "ምርመራ"),
+        ("resolution", "Resolution", "ውሳኔ")
+    ],
+    "hospital": [
+        ("opd", "OPD", "የውጪ ህሙማን ክፍል"),
+        ("emergency", "Emergency", "አስቸኳይ ጊዜ"),
+        ("pharmacy", "Pharmacy", "ፋርማሲ"),
+        ("laboratory", "Laboratory", "ላቦራቶሪ"),
+        ("medical_exam", "Medical Examination", "የህክምና ምርመራ")
+    ],
+    "logistics": [
+        ("vehicle_mgmt", "Vehicle Management", "የተሽከርካሪ አስተዳደር"),
+        ("garage", "Garage", "ጋራጅ"),
+        ("equipment_dist", "Equipment Distribution", "የቁሳቁስ ክፍፍል"),
+        ("inventory", "Inventory", "ዕቃ ግምጃ ቤት"),
+        ("procurement", "Procurement", "ግዥ")
+    ],
+    "education_training": [
+        ("student_reg", "Student Registration", "የተማሪዎች ምዝገባ"),
+        ("training", "Training", "ስልጠና"),
+        ("certificates", "Certificates", "ሰርተፍኬቶች"),
+        ("examination", "Examination", "ፈተና"),
+        ("academic_records", "Academic Records", "የአካዳሚክ መዛግብት")
+    ],
+    "hr": [
+        ("recruitment", "Recruitment & Talent Acquisition", "የሰራተኛ ቅጥር እና ተሰጥኦ ማፈላለግ"),
+        ("employee_records", "Employee Records", "የሰራተኛ መዝገቦች"),
+        ("payroll", "Payroll & Benefits", "የደመወዝ እና ጥቅማጥቅሞች"),
+        ("leave", "Leave Management", "የፈቃድ አስተዳደር"),
+        ("training_development", "Staff Development", "የሰራተኛ ልማት")
+    ],
+    "help_desk": [
+        ("hardware", "Hardware Support", "የሃርድዌር ድጋፍ"),
+        ("network", "Network Support", "የኔትወርክ ድጋፍ"),
+        ("software", "Software Support", "የሶፍትዌር ድጋፍ"),
+        ("account_access", "Account & Access Support", "የመለያ እና የመግቢያ ድጋፍ"),
+        ("technical_issue", "Technical Issue Reporting", "የቴክኒክ ችግር ሪፖርት")
+    ],
+    "other": [
+        ("reception", "Reception", "እንግዳ መቀበያ"),
+        ("ict_support", "ICT Support", "የአይቲ ድጋፍ"),
+        ("finance", "Finance", "ፋይናንስ"),
+        ("admin", "Administration", "አስተዳደር")
+    ]
+}
+
+
+class _DefaultRow:
+    """Plain stand-in for a database row (same attribute names)."""
+    service_key: str
+    service_name: str
+    sub_service_key: str
+    sub_service_name: str
+    amharic_name: str
+
+    def __init__(self, **values):
+        self.__dict__.update(values)
+
+
+def _default_service_rows():
+    return [_DefaultRow(service_key=k, service_name=n) for k, n in DEFAULT_SERVICES]
+
+
+def _default_sub_service_rows():
+    return [
+        _DefaultRow(service_key=s, sub_service_key=k, sub_service_name=n, amharic_name=a)
+        for s, items in DEFAULT_SUB_SERVICES.items() for (k, n, a) in items
+    ]
+
+
 def init_db():
     with app.app_context():
         ensure_postgresql_schema()
@@ -821,17 +988,15 @@ def init_db():
         ensure_feedback_schema()
         db.create_all()
 
-        default_services = [
-            ("police_clearance", "Police Clearance"),
-            ("complaint", "Complaint"),
-            ("hospital", "Hospital"),
-            ("logistics", "Logistics"),
-            ("education_training", "Education & Training"),
-            ("hr", "Human Resources"),
-            ("help_desk", "IT Help Desk"),
-            ("other", "Other")
-        ]
-        for key, name in default_services:
+        default_services = DEFAULT_SERVICES
+        default_sub_services = DEFAULT_SUB_SERVICES
+        # Skip the ~50 seeding look-ups when the tables are already filled:
+        # every query is a network round trip to Neon.
+        _already_seeded = (
+            Service.query.count() >= len(default_services)
+            and SubService.query.count() >= sum(len(v) for v in default_sub_services.values())
+        )
+        for key, name in ([] if _already_seeded else default_services):
             existing = Service.query.filter_by(service_key=key).first()
             if not existing:
                 svc = Service()
@@ -839,65 +1004,8 @@ def init_db():
                 svc.service_name = name
                 db.session.add(svc)
 
-        default_sub_services = {
-            "police_clearance": [
-                ("new_clearance", "New Police Clearance", "አዲስ የፖሊስ ክሊራንስ"),
-                ("renewal", "Renewal", "እድሳት"),
-                ("criminal_record", "Criminal Record Verification", "የወንጀል መዝገብ ማረጋገጫ"),
-                ("fingerprint", "Fingerprint Registration", "የጣት አሻራ ምዝገባ"),
-                ("document_collection", "Document Collection", "ሰነድ መሰብሰብ")
-            ],
-            "complaint": [
-                ("crime_complaint", "Crime Complaint Registration", "የወንጀል ቅሬታ ምዝገባ"),
-                ("public_office", "Public Complaint Office", "የህዝብ ቅሬታ ቢሮ"),
-                ("online_followup", "Online Complaint Follow-up", "የመስመር ላይ ቅሬታ ክትትል"),
-                ("investigation", "Investigation", "ምርመራ"),
-                ("resolution", "Resolution", "ውሳኔ")
-            ],
-            "hospital": [
-                ("opd", "OPD", "የውጪ ህሙማን ክፍል"),
-                ("emergency", "Emergency", "አስቸኳይ ጊዜ"),
-                ("pharmacy", "Pharmacy", "ፋርማሲ"),
-                ("laboratory", "Laboratory", "ላቦራቶሪ"),
-                ("medical_exam", "Medical Examination", "የህክምና ምርመራ")
-            ],
-            "logistics": [
-                ("vehicle_mgmt", "Vehicle Management", "የተሽከርካሪ አስተዳደር"),
-                ("garage", "Garage", "ጋራጅ"),
-                ("equipment_dist", "Equipment Distribution", "የቁሳቁስ ክፍፍል"),
-                ("inventory", "Inventory", "ዕቃ ግምጃ ቤት"),
-                ("procurement", "Procurement", "ግዥ")
-            ],
-            "education_training": [
-                ("student_reg", "Student Registration", "የተማሪዎች ምዝገባ"),
-                ("training", "Training", "ስልጠና"),
-                ("certificates", "Certificates", "ሰርተፍኬቶች"),
-                ("examination", "Examination", "ፈተና"),
-                ("academic_records", "Academic Records", "የአካዳሚክ መዛግብት")
-            ],
-            "hr": [
-                ("recruitment", "Recruitment & Talent Acquisition", "የሰራተኛ ቅጥር እና ተሰጥኦ ማፈላለግ"),
-                ("employee_records", "Employee Records", "የሰራተኛ መዝገቦች"),
-                ("payroll", "Payroll & Benefits", "የደመወዝ እና ጥቅማጥቅሞች"),
-                ("leave", "Leave Management", "የፈቃድ አስተዳደር"),
-                ("training_development", "Staff Development", "የሰራተኛ ልማት")
-            ],
-            "help_desk": [
-                ("hardware", "Hardware Support", "የሃርድዌር ድጋፍ"),
-                ("network", "Network Support", "የኔትወርክ ድጋፍ"),
-                ("software", "Software Support", "የሶፍትዌር ድጋፍ"),
-                ("account_access", "Account & Access Support", "የመለያ እና የመግቢያ ድጋፍ"),
-                ("technical_issue", "Technical Issue Reporting", "የቴክኒክ ችግር ሪፖርት")
-            ],
-            "other": [
-                ("reception", "Reception", "እንግዳ መቀበያ"),
-                ("ict_support", "ICT Support", "የአይቲ ድጋፍ"),
-                ("finance", "Finance", "ፋይናንስ"),
-                ("admin", "Administration", "አስተዳደር")
-            ]
-        }
 
-        for s_key, sub_list in default_sub_services.items():
+        for s_key, sub_list in ({} if _already_seeded else default_sub_services).items():
             for sub_key, sub_name, amh_name in sub_list:
                 existing = SubService.query.filter_by(service_key=s_key, sub_service_key=sub_key).first()
                 if not existing:
@@ -985,32 +1093,50 @@ def log_admin_action(username, description):
 def get_service_map(lang='en', include_additional=False):
     """{service_key: display_name}.
 
-    - lang='am' returns the Amharic category names (citizen pages).
+    - lang 'am' / 'om' returns the Amharic / Afaan Oromoo category names.
     - 'additional_request' is NEVER returned as a category unless
       include_additional=True (only the admin dashboard asks for that, so
       staff can still open the unlisted requests folder).
+    - If the database is empty or unreachable the built-in list is used.
     """
     with app.app_context():
-        services = Service.query.order_by(Service.id.asc()).all()
+        try:
+            services = Service.query.order_by(Service.id.asc()).all()
+        except Exception as e:
+            db.session.rollback()
+            print("[db] Could not read the services, using the built-in list:", repr(e))
+            services = []
+        if not services:
+            services = _default_service_rows()
+
+        names_by_lang = {'am': SERVICE_NAMES_AM, 'om': SERVICE_NAMES_OM}
         result = {}
         for s in services:
             if s.service_key in HIDDEN_CATEGORY_KEYS:
                 continue
             name = s.service_name
-            if lang == 'am':
-                name = SERVICE_NAMES_AM.get(s.service_key, name)
+            if lang in names_by_lang:
+                name = names_by_lang[lang].get(s.service_key, name)
             result[s.service_key] = name
 
         if include_additional:
             result['additional_request'] = (
-                SERVICE_NAMES_AM['additional_request'] if lang == 'am' else 'Additional Requests'
+                names_by_lang[lang]['additional_request'] if lang in names_by_lang else 'Additional Requests'
             )
         return result
 
 
 def get_sub_service_map(lang='en'):
     with app.app_context():
-        rows = SubService.query.all()
+        try:
+            rows = SubService.query.all()
+        except Exception as e:
+            db.session.rollback()
+            print("[db] Could not read the sub-services, using the built-in list:", repr(e))
+            rows = []
+        if not rows:
+            rows = _default_sub_service_rows()
+
         sub_map = {}
         for row in rows:
             if row.service_key not in sub_map:
@@ -1852,7 +1978,14 @@ def thank_you_page():
 @app.route('/api/departments')
 def get_departments():
     try:
-        rows = SubService.query.all()
+        try:
+            rows = SubService.query.all()
+        except Exception as db_error:
+            db.session.rollback()
+            print("[db] Could not read the sub-services, using the built-in list:", repr(db_error))
+            rows = []
+        if not rows:
+            rows = _default_sub_service_rows()
 
         category_meta = {
             "police_clearance": {
