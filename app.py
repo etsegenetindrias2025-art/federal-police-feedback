@@ -25,10 +25,9 @@ from sqlalchemy.pool import NullPool
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from werkzeug.security import check_password_hash, generate_password_hash
 
-# NOTE: Feedback is defined in this file below, so it must NOT also be
-# imported from models (two classes for the same "feedbacks" table crash
-# SQLAlchemy at start-up). Only the extra model is imported.
-from models import UnlistedServiceRequest  # type: ignore
+# Place this near the bottom in the original file; kept here so the
+# names exist before any route references them.
+from models import UnlistedServiceRequest, Feedback  # type: ignore
 
 # Excel styling imports
 import openpyxl
@@ -87,9 +86,6 @@ if ON_VERCEL:
 # The session (fingerprint verified, chosen language, admin login) lives in a
 # signed cookie, so every serverless instance must use the SAME secret key.
 # Set SECRET_KEY in the Vercel dashboard (Settings -> Environment Variables).
-# If the key changed between two requests (for example it is random on every
-# cold start), the cookie is silently rejected and the citizen "loses" the
-# fingerprint + language and lands on the first screen again.
 secret_val = _clean_env(os.getenv('FLASK_SECRET_KEY')) or _clean_env(os.getenv('SECRET_KEY'))
 if not secret_val:
     secret_val = app.config.get('SECRET_KEY') or 'federal_police_secret_key'
@@ -103,8 +99,6 @@ app.config.update(
     SESSION_COOKIE_SECURE=ON_VERCEL,      # https only on Vercel, plain http still works on localhost
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
-    SESSION_COOKIE_PATH='/',
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
 )
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "YOUR_OPENAI_API_KEY"))  # pyright: ignore[reportGeneralTypeIssues]
 
@@ -262,20 +256,17 @@ except ImportError:
 
 
 # ====================================================
-# LANGUAGE SUPPORT
-#   am = Amharic (default, like an ATM)
-#   om = Afan Oromo (Afaan Oromoo)
-#   en = English
+# LANGUAGE SUPPORT (Amharic is the default, like an ATM)
 #
 # Once a citizen picks a language, it is remembered in the session and
 # EVERY page, flash message, JSON response and voice-guide call uses it.
 # Every template automatically receives:
-#     lang  -> 'am', 'om' or 'en'
+#     lang  -> 'am' or 'en'
 #     t     -> dictionary of all interface texts in that language
 # so templates just write  {{ t.choose_category }}  instead of hardcoding
 # English. JavaScript can fetch the same dictionary from /api/i18n.
 # ====================================================
-SUPPORTED_LANGS = ('am', 'om', 'en')
+SUPPORTED_LANGS = ('am', 'en')
 DEFAULT_LANG = 'am'
 
 UI_TEXT = {
@@ -296,7 +287,6 @@ UI_TEXT = {
         'audio_assistance': 'የድምጽ እገዛ',
         'english_guide': 'የእንግሊዝኛ መመሪያ',
         'amharic_guide': 'የአማርኛ መመሪያ',
-        'oromo_guide': 'የኦሮምኛ መመሪያ',
         'kiosk_footer': 'የፌዴራል ፖሊስ ኪዮስክ V4.5',
         'select_sub_service': 'እባክዎ የአገልግሎት ክፍል ይምረጡ',
         'rating_title': 'እባክዎ አገልግሎቱን ደረጃ ይስጡ',
@@ -318,45 +308,6 @@ UI_TEXT = {
         'scan_success': 'የጣት አሻራ ታውቋል',
         'choose_language': 'ቋንቋ ይምረጡ',
     },
-    'om': {
-        'org_name': 'Poolisii Federaalaa Itiyoophiyaa',
-        'experience_question': "Tajaajilli har'a argattan akkamitti ture?",
-        'choose_category': 'Maaloo gosa tajaajilaa filadhaa',
-        'dark_mode': 'Haala Dukkanaa',
-        'light_mode': 'Haala Ifaa',
-        'back': 'Duubatti',
-        'home': 'Mana',
-        'continue': 'Itti fufi',
-        'optional': 'Filannoo',
-        'unlisted_title': 'Tajaajila barbaaddan hin arganne?',
-        'unlisted_help': 'Tajaajila barbaaddan tarreeffama armaan olii keessatti yoo hin arganne, maaloo tajaajila ykn gaaffii barbaaddan as irratti barreessaa.',
-        'unlisted_placeholder': 'Maaloo tajaajila ykn gaaffii barbaaddan as irratti barreessaa…',
-        'submit_request': 'Gaaffii Ergi',
-        'audio_assistance': 'GARGAARSA SAGALEE',
-        'english_guide': 'Qajeelfama Ingiliffaa',
-        'amharic_guide': 'Qajeelfama Amaariffaa',
-        'oromo_guide': 'Qajeelfama Afaan Oromoo',
-        'kiosk_footer': 'KIYOOSKII POOLISII FEDERAALAA V4.5',
-        'select_sub_service': 'Maaloo kutaa tajaajilaa filadhaa',
-        'rating_title': 'Maaloo tajaajila kana madaalaa',
-        'rating_1': "Baay'ee hin quufne",
-        'rating_2': 'Hin quufne',
-        'rating_3': 'Giddu galeessa',
-        'rating_4': 'Quufneera',
-        'rating_5': "Baay'ee quufneera",
-        'comment_label': 'Yaada keessan',
-        'comment_placeholder': 'Yaada keessan as irratti barreessaa…',
-        'record_voice': 'Sagaleen waraabi',
-        'stop_recording': 'Waraabuu dhaabi',
-        'submit_feedback': 'Yaada Ergi',
-        'thank_you_title': 'Galatoomaa!',
-        'thank_you_message': 'Yaadni keessan ergameera. Tajaajila keenya fayyadamtaniif galatoomaa!',
-        'limit_message': "Har'a yaada galchiteetta. Maaloo boru yaalaa.",
-        'scan_title': 'Maaloo mallattoo quba keessanii galchaa',
-        'scan_instruction': "Itti fufuuf quba keessan skaanera irra kaa'aa.",
-        'scan_success': 'Mallattoon quba beekameera',
-        'choose_language': 'Afaan keessan filadhaa',
-    },
     'en': {
         'org_name': 'Ethiopian Federal Police',
         'experience_question': 'How was your experience today?',
@@ -374,7 +325,6 @@ UI_TEXT = {
         'audio_assistance': 'AUDIO ASSISTANCE',
         'english_guide': 'English Guide',
         'amharic_guide': 'Amharic Guide',
-        'oromo_guide': 'Afan Oromo Guide',
         'kiosk_footer': 'FEDERAL POLICE KIOSK V4.5',
         'select_sub_service': 'Please select a service unit',
         'rating_title': 'Please rate the service',
@@ -398,38 +348,19 @@ UI_TEXT = {
     },
 }
 
-# Name of each language written in that language (for the language buttons).
-LANGUAGE_NATIVE_NAMES = {
-    'am': 'አማርኛ',
-    'om': 'Afaan Oromoo',
-    'en': 'English',
-}
-
 # Server-side messages (flash messages / JSON errors) -- one language at a time.
 MESSAGES = {
     'am': {
         'fp_required': 'እባክዎ አስተያየት ከማስገባትዎ በፊት የጣት አሻራዎን ያስገቡ።',
-        'daily_limit': 'ዛሬ በዚህ የጣት አሻራ አስገብተዋል፤ እባክዎ ነገ ይሞክሩ።',
+        'daily_limit': 'ዛሬ በዚህ የጣት አሻራ አስተያየት አስገብተዋል፤ እባክዎ ነገ ይሞክሩ።',
         'unlisted_empty': 'እባክዎ ከማስገባትዎ በፊት የሚፈልጉትን አገልግሎት ወይም አስተያየት ይግለጹ።',
         'unlisted_ok': 'ጥያቄዎ በተሳካ ሁኔታ ተልኳል!',
-        'blocked_threat': '⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስለለው ራስ-ሰር ታግዷል፤ አልተላከም።',
+        'blocked_threat': '⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስላለው ራስ-ሰር ታግዷል፤ አልተላከም።',
         'blocked_profanity': 'ያልተገባ ቃል ተገኝቷል። እባክዎን በትህትና አስተያየትዎን ያስቀምጡ።',
         'success_title': 'እናመሰግናለን! 😊',
         'success_msg': 'መልእክቱ ተልኳል አገልግሎቱን ስለተጠቀሙ እናመሰግናለን!!!',
         'fp_recognized': 'የጣት አሻራ ታውቋል!',
         'fp_verified': 'የጣት አሻራ ማረጋገጫ ተሳክቷል!',
-    },
-    'om': {
-        'fp_required': 'Maaloo yaada kennuu dura mallattoo quba keessanii skaan godhaa.',
-        'daily_limit': "Har'a mallattoo quba kanaan yaada galchiteetta. Maaloo boru yaalaa.",
-        'unlisted_empty': 'Maaloo osoo hin ergin dura tajaajila ykn yaada barbaaddan ibsaa.',
-        'unlisted_ok': 'Gaaffiin keessan milkaa’inaan ergameera!',
-        'blocked_threat': '⚠️ Ergaan keessan dubbii balaa qabu ykn sodaachisaa waan of keessaa qabuuf ofumaan dhorkameera; hin ergamne.',
-        'blocked_profanity': 'Jechamudaa ta’e argameera. Maaloo yaada keessan ulfaatinaan kennaa.',
-        'success_title': 'Galatoomaa! 😊',
-        'success_msg': 'Ergaan keessan ergameera. Tajaajila keenya fayyadamtaniif galatoomaa!!!',
-        'fp_recognized': 'Mallattoon quba beekameera!',
-        'fp_verified': 'Mallattoon quba mirkanaa’eera!',
     },
     'en': {
         'fp_required': 'Please scan your fingerprint before submitting feedback.',
@@ -445,7 +376,7 @@ MESSAGES = {
     },
 }
 
-# Citizen-facing names for the main service categories.
+# Citizen-facing Amharic names for the main service categories.
 SERVICE_NAMES_AM = {
     'police_clearance': 'የፖሊስ ክሊራንስ እና መዛግብት',
     'complaint': 'የወንጀል ምርመራ እና ቅሬታዎች',
@@ -458,75 +389,6 @@ SERVICE_NAMES_AM = {
     'additional_request': 'ተጨማሪ ጥያቄ',
 }
 
-SERVICE_NAMES_OM = {
-    'police_clearance': 'Ragaa Poolisii fi Galmeewwan',
-    'complaint': 'Qorannoo Yakkaa fi Komiiwwan',
-    'hospital': 'Tajaajila Fayyaa',
-    'logistics': 'Loojistiksii fi Bulchiinsa Konkolaataa',
-    'education_training': 'Barnootaa fi Leenjii',
-    'hr': 'Bulchiinsa Qabeenya Namaa',
-    'help_desk': 'Wiirtuu Gargaarsa IT',
-    'other': 'Deeggarsa Waliigalaa fi Bulchiinsa',
-    'additional_request': 'Gaaffii Dabalataa',
-}
-
-SERVICE_NAMES_BY_LANG = {
-    'am': SERVICE_NAMES_AM,
-    'om': SERVICE_NAMES_OM,
-}
-
-# Afan Oromo names of the sub-services, keyed by sub_service_key.
-# (Amharic names live in the database column sub_services.amharic_name.)
-SUB_SERVICE_NAMES_OM = {
-    # Police clearance
-    'new_clearance': 'Ragaa Poolisii Haaraa',
-    'renewal': 'Haaromsa',
-    'criminal_record': 'Mirkaneessa Galmee Yakkaa',
-    'fingerprint': 'Galmee Mallattoo Quba',
-    'document_collection': 'Walitti Qabuu Sanadaa',
-    # Complaint
-    'crime_complaint': 'Galmee Komii Yakkaa',
-    'public_office': 'Waajjira Komii Uummataa',
-    'online_followup': 'Hordoffii Komii Toora Interneetii',
-    'investigation': 'Qorannoo',
-    'resolution': 'Murtee',
-    # Hospital
-    'opd': 'Kutaa Dhukkubsattoota Alaa',
-    'emergency': 'Yeroo Hatattamaa',
-    'pharmacy': 'Faarmaasii',
-    'laboratory': 'Laaboraatorii',
-    'medical_exam': 'Qorannoo Yaalaa',
-    # Logistics
-    'vehicle_mgmt': 'Bulchiinsa Konkolaataa',
-    'garage': 'Gaaraajii',
-    'equipment_dist': 'Raabsa Meeshaalee',
-    'inventory': 'Kuusaa Meeshaalee',
-    'procurement': 'Bittaa',
-    # Education & training
-    'student_reg': 'Galmee Barattootaa',
-    'training': 'Leenjii',
-    'certificates': 'Ragaalee',
-    'examination': 'Qormaata',
-    'academic_records': 'Galmeewwan Akkaadaamii',
-    # Human resources
-    'recruitment': 'Qacarraa fi Barbaacha Dandeettii',
-    'employee_records': 'Galmeewwan Hojjetaa',
-    'payroll': 'Mindaa fi Faayidaalee',
-    'leave': 'Bulchiinsa Hayyama',
-    'training_development': 'Misooma Hojjetaa',
-    # IT help desk
-    'hardware': 'Deeggarsa Hardweerii',
-    'network': 'Deeggarsa Networkii',
-    'software': 'Deeggarsa Softweerii',
-    'account_access': 'Deeggarsa Akkaawuntii fi Seensaa',
-    'technical_issue': 'Gabaasa Rakkoo Teeknikaa',
-    # Other
-    'reception': 'Simannaa',
-    'ict_support': 'Deeggarsa ICT',
-    'finance': 'Faayinaansii',
-    'admin': 'Bulchiinsa',
-}
-
 # "additional_request" is where unlisted requests are STORED, but it is
 # never offered to citizens as a service category.
 HIDDEN_CATEGORY_KEYS = {'additional_request'}
@@ -536,15 +398,16 @@ def get_lang():
     """Resolve the active language: ?lang= / form field first, then the
     session (what the citizen picked earlier), then Amharic by default.
     The result is stored back into the session so the whole visit stays
-    in one language. An explicit, valid ?lang= / form value also marks the
-    language as "chosen" so the first screen is not shown again."""
-    explicit = request.args.get('lang') or request.form.get('lang')
-    lang = str(explicit or session.get('lang') or DEFAULT_LANG).strip().lower()
+    in one language."""
+    lang = (
+        request.args.get('lang')
+        or request.form.get('lang')
+        or session.get('lang')
+        or DEFAULT_LANG
+    )
+    lang = str(lang).strip().lower()
     if lang not in SUPPORTED_LANGS:
         lang = DEFAULT_LANG
-        explicit = None
-    elif explicit and str(explicit).strip().lower() == lang:
-        session['lang_chosen'] = True
     session['lang'] = lang
     return lang
 
@@ -552,13 +415,6 @@ def get_lang():
 def msg(key, lang=None):
     lang = lang or get_lang()
     return MESSAGES.get(lang, MESSAGES[DEFAULT_LANG]).get(key, key)
-
-
-@app.before_request
-def keep_session_alive():
-    """Make the session cookie persistent (12 hours) so the verified
-    fingerprint and the chosen language survive between page loads."""
-    session.permanent = True
 
 
 @app.before_request
@@ -571,26 +427,10 @@ def force_localhost_for_webauthn():
         return redirect(request.url.replace('//127.0.0.1', '//localhost', 1), code=302)
 
 
-@app.after_request
-def no_cache_dynamic_pages(response):
-    """Pages and API answers depend on the session cookie, so neither the
-    browser nor Vercel's CDN may cache them (a cached redirect or a cached
-    page without Set-Cookie sends citizens back to the first screen)."""
-    if request.endpoint != 'static' and not request.path.startswith('/api/tts') \
-            and not request.path.startswith('/api/voice-guide') and request.path != '/sw.js':
-        response.headers['Cache-Control'] = 'no-store, max-age=0'
-    return response
-
-
 @app.context_processor
 def inject_language():
     lang = get_lang()
-    return {
-        'lang': lang,
-        't': UI_TEXT[lang],
-        'supported_langs': SUPPORTED_LANGS,
-        'language_names': LANGUAGE_NATIVE_NAMES,
-    }
+    return {'lang': lang, 't': UI_TEXT[lang]}
 
 
 @app.route('/api/i18n')
@@ -607,12 +447,11 @@ def api_set_language():
     if lang not in SUPPORTED_LANGS:
         return jsonify({'status': 'error', 'message': 'Unsupported language'}), 400
     session['lang'] = lang
-    session['lang_chosen'] = True
     return jsonify({'status': 'success', 'lang': lang, 'texts': UI_TEXT[lang]})
 
 
 # ----------------------------------------------------
-# COMPREHENSIVE PROFANITY FILTER (አማርኛ + Afaan Oromoo + Manglish + English)
+# COMPREHENSIVE PROFANITY FILTER (አማርኛ + Manglish + English)
 # ----------------------------------------------------
 profanity.load_censor_words()
 
@@ -748,8 +587,6 @@ def format_rating_for_report(raw_rating):
 # ----------------------------------------------------
 class Feedback(db.Model):
     __tablename__ = 'feedbacks'
-    # Safe even if models.py also knows this table.
-    __table_args__ = {'extend_existing': True}
     id = db.Column(db.Integer, primary_key=True)
     service_name = db.Column(db.String(100), nullable=False)
     sub_service = db.Column(db.String(100), nullable=True)
@@ -1148,27 +985,25 @@ def log_admin_action(username, description):
 def get_service_map(lang='en', include_additional=False):
     """{service_key: display_name}.
 
-    - lang='am' / 'om' return the Amharic / Afan Oromo category names
-      (citizen pages). Anything else returns the English names.
+    - lang='am' returns the Amharic category names (citizen pages).
     - 'additional_request' is NEVER returned as a category unless
       include_additional=True (only the admin dashboard asks for that, so
       staff can still open the unlisted requests folder).
     """
     with app.app_context():
         services = Service.query.order_by(Service.id.asc()).all()
-        names_for_lang = SERVICE_NAMES_BY_LANG.get(lang)
         result = {}
         for s in services:
             if s.service_key in HIDDEN_CATEGORY_KEYS:
                 continue
             name = s.service_name
-            if names_for_lang:
-                name = names_for_lang.get(s.service_key, name)
+            if lang == 'am':
+                name = SERVICE_NAMES_AM.get(s.service_key, name)
             result[s.service_key] = name
 
         if include_additional:
             result['additional_request'] = (
-                SERVICE_NAMES_BY_LANG[lang]['additional_request'] if lang in SERVICE_NAMES_BY_LANG else 'Additional Requests'
+                SERVICE_NAMES_AM['additional_request'] if lang == 'am' else 'Additional Requests'
             )
         return result
 
@@ -1183,8 +1018,6 @@ def get_sub_service_map(lang='en'):
             name = row.sub_service_name
             if lang == 'am' and row.amharic_name and '?' not in row.amharic_name:
                 name = row.amharic_name
-            elif lang == 'om':
-                name = SUB_SERVICE_NAMES_OM.get(row.sub_service_key, name)
             sub_map[row.service_key][row.sub_service_key] = name
         return sub_map
 
@@ -1273,8 +1106,7 @@ def _has_submitted_today(credential_id):
 #
 # Timestamps are stored in UTC. For display they are shifted to Ethiopian
 # local time (UTC+3), then shown in BOTH calendars:
-#     EC: ኅዳር 19, 2019 ዓ.ም      (Amharic)
-#     EC: Sadaasa 19, 2019 E.C.   (Afan Oromo)
+#     EC: ኅዳር 19, 2019 ዓ.ም
 #     GC: Nov 28, 2026
 #     05:47 AM (EAT)
 # ----------------------------------------------------
@@ -1286,16 +1118,6 @@ ETHIOPIAN_MONTHS_EN = [
     'Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit',
     'Megabit', 'Miazia', 'Ginbot', 'Sene', 'Hamle', 'Nehase', 'Pagume'
 ]
-# Afan Oromo names of the Ethiopian months (same 13-month calendar).
-ETHIOPIAN_MONTHS_OM = [
-    'Fulbaana', 'Onkoloolessa', 'Sadaasa', 'Muddee', 'Amajjii', 'Guraandhala',
-    'Bitooteessa', 'Ebla', 'Caamsaa', 'Waxabajjii', 'Adoolessa', 'Hagayya', 'Qaammee'
-]
-ETHIOPIAN_MONTHS_BY_LANG = {
-    'am': ETHIOPIAN_MONTHS_AM,
-    'om': ETHIOPIAN_MONTHS_OM,
-    'en': ETHIOPIAN_MONTHS_EN,
-}
 GREGORIAN_MONTHS_EN = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
@@ -1333,15 +1155,14 @@ def _parse_db_datetime(value):
     return None
 
 
-def _dual_date_parts(value, month_lang='en'):
-    """month_lang: 'am' (Amharic month names), 'om' (Afan Oromo) or 'en'."""
+def _dual_date_parts(value, amharic_months=False):
     dt = _parse_db_datetime(value)
     if not dt:
         return None
     local = dt + EAT_OFFSET  # stored in UTC -> Ethiopian local time
     ey, em, ed = gregorian_to_ethiopian(local.year, local.month, local.day)
-    months = ETHIOPIAN_MONTHS_BY_LANG.get(month_lang, ETHIOPIAN_MONTHS_EN)
-    eth = f"{months[em - 1]} {ed}, {ey} " + ("ዓ.ም" if month_lang == 'am' else "E.C.")
+    months = ETHIOPIAN_MONTHS_AM if amharic_months else ETHIOPIAN_MONTHS_EN
+    eth = f"{months[em - 1]} {ed}, {ey} " + ("ዓ.ም" if amharic_months else "E.C.")
     greg = f"{GREGORIAN_MONTHS_EN[local.month - 1]} {local.day:02d}, {local.year}"
     clock = local.strftime('%I:%M %p') + " (EAT)"
     return eth, greg, clock
@@ -1350,7 +1171,7 @@ def _dual_date_parts(value, month_lang='en'):
 def format_dual_datetime_text(value, sep=" | "):
     """Plain-text version for Excel / Word / PDF exports (English month
     names, because the default PDF font has no Ethiopic glyphs)."""
-    parts = _dual_date_parts(value, month_lang='en')
+    parts = _dual_date_parts(value, amharic_months=False)
     if not parts:
         return str(value or '')
     eth, greg, clock = parts
@@ -1361,7 +1182,7 @@ def format_dual_datetime_text(value, sep=" | "):
 def dual_datetime_filter(value):
     """HTML cell: Ethiopian date, Gregorian date and time, stacked."""
     from markupsafe import Markup, escape
-    parts = _dual_date_parts(value, month_lang=get_lang())
+    parts = _dual_date_parts(value, amharic_months=True)
     if not parts:
         return Markup('')
     eth, greg, clock = parts
@@ -1407,7 +1228,7 @@ def submit_unlisted():
     fingerprint_credential_id = session.get('fingerprint_credential_id')
     if not fingerprint_credential_id:
         flash(msg('fp_required', lang) or '', 'error')
-        return redirect(url_for('fingerprint', rescan=1, lang=lang))
+        return redirect(url_for('fingerprint'))
 
     if _has_submitted_today(fingerprint_credential_id):
         return redirect(url_for('thank_you_page', message='limit', lang=lang))
@@ -1939,8 +1760,7 @@ def transcribe_audio():
 
     try:
         with open(temp_audio_path, 'rb') as f:
-            # Whisper auto-detects the language (Amharic, Afan Oromo, English).
-            # Afan Oromo accuracy can be uneven; check it with real recordings.
+            # Whisper auto-detects Amharic; pass language="am" if you want to force it.
             transcript = client.audio.transcriptions.create(
                 model="whisper-1",
                 file=f
@@ -1970,53 +1790,14 @@ def service_worker():
 # ----------------------------------------------------
 # PUBLIC ROUTES
 # ----------------------------------------------------
-FINGERPRINT_DEMO_MODE = os.getenv('FINGERPRINT_DEMO_MODE', '0') == '1'
-
 @app.route('/')
 def fingerprint():
-    # Already verified in this visit? Never show the fingerprint screen (or
-    # the language screen) again -- go straight on. Use /?rescan=1 to force
-    # a new scan.
-    if session.get('fingerprint_credential_id') and not request.args.get('rescan'):
-        if session.get('lang_chosen'):
-            return redirect(url_for('services', lang=get_lang()))
-        return redirect(url_for('welcome_page'))
-
     # A new citizen always starts in Amharic ("ATM style"); they can
-    # switch language on the language screen.
+    # switch to English on the language screen.
     if 'lang' not in request.args:
         session.pop('lang', None)
-        session.pop('lang_chosen', None)
     lang = get_lang()
-    return render_template('fingerprint.html', lang=lang, demo_mode=FINGERPRINT_DEMO_MODE)
-
-
-@app.route('/api/fingerprint/demo', methods=['POST'])
-def fingerprint_demo():
-    # Presentation mode only: skips the real fingerprint check.
-    if not FINGERPRINT_DEMO_MODE:
-        return jsonify({"status": "error", "message": "Demo mode is off."}), 403
-    session['fingerprint_credential_id'] = 'DEMO-' + secrets.token_hex(8)
-    return jsonify({"status": "success"})
-
-
-@app.route('/services')
-def services():
-    # get_lang() validates ?lang= (an unknown value used to crash the page)
-    # and remembers it in the session.
-    lang = get_lang()
-    try:
-        service_map = get_service_map(lang)
-    except TypeError:
-        try:
-            service_map = get_service_map()
-        except Exception:
-            traceback.print_exc()
-            service_map = {}
-    except Exception:
-        traceback.print_exc()
-        service_map = {}
-    return render_template('services.html', lang=lang, service_map=service_map)
+    return render_template('fingerprint.html', lang=lang)
 
 
 @app.route('/welcome')
@@ -2024,6 +1805,16 @@ def services():
 def welcome_page():
     lang = get_lang()
     return render_template('welcome.html', lang=lang)
+
+
+@app.route('/services')
+def services():
+    lang = get_lang()
+    # Localized category list. 'additional_request' is never included --
+    # the "Did you not find the service you need?" box at the bottom of
+    # the page is the only place unlisted requests are entered.
+    service_map = get_service_map(lang)
+    return render_template('services.html', lang=lang, service_map=service_map)
 
 
 @app.route('/feedback')
@@ -2065,43 +1856,43 @@ def get_departments():
 
         category_meta = {
             "police_clearance": {
-                "title": {"en": "Police Clearance & Records", "am": "የፖሊስ ክሊራንስ እና መዛግብት", "om": "Ragaa Poolisii fi Galmeewwan"},
-                "description": {"en": "New clearance, renewal, and record verification", "am": "አዲስ ክሊራንስ፣ እድሳት እና መዛግብት ማረጋገጫ", "om": "Ragaa haaraa, haaromsa fi mirkaneessa galmeewwanii"},
+                "title": {"en": "Police Clearance & Records", "am": "የፖሊስ ክሊራንስ እና መዛግብት"},
+                "description": {"en": "New clearance, renewal, and record verification", "am": "አዲስ ክሊራንስ፣ እድሳት እና መዛግብት ማረጋገጫ"},
                 "icon": "fa-id-card"
             },
             "complaint": {
-                "title": {"en": "Crime Investigation & Complaints", "am": "የወንጀል ምርመራ እና ቅሬታዎች", "om": "Qorannoo Yakkaa fi Komiiwwan"},
-                "description": {"en": "Crime report filing, public complaint office, follow-ups", "am": "የወንጀል ሪፖርት ማቅረቢያ፣ የህዝብ ቅሬታ ቢሮ", "om": "Gabaasa yakkaa galmeessuu, waajjira komii uummataa fi hordoffii"},
+                "title": {"en": "Crime Investigation & Complaints", "am": "የወንጀል ምርመራ እና ቅሬታዎች"},
+                "description": {"en": "Crime report filing, public complaint office, follow-ups", "am": "የወንጀል ሪፖርት ማቅረቢያ፣ የህዝብ ቅሬታ ቢሮ"},
                 "icon": "fa-magnifying-glass"
             },
             "hospital": {
-                "title": {"en": "Medical Services", "am": "የህክምና አገልግሎቶች", "om": "Tajaajila Fayyaa"},
-                "description": {"en": "OPD, emergency, pharmacy, and laboratory", "am": "የውጪ ህሙማን፣ አስቸኳይ ጊዜ፣ ፋርማሲ እና ላቦራቶሪ", "om": "Dhukkubsattoota alaa, yeroo hatattamaa, faarmaasii fi laaboraatorii"},
+                "title": {"en": "Medical Services", "am": "የህክምና አገልግሎቶች"},
+                "description": {"en": "OPD, emergency, pharmacy, and laboratory", "am": "የውጪ ህሙማን፣ አስቸኳይ ጊዜ፣ ፋርማሲ እና ላቦራቶሪ"},
                 "icon": "fa-hospital"
             },
             "logistics": {
-                "title": {"en": "Logistics & Fleet", "am": "ሎጂስቲክስ እና መኪና አስተዳደር", "om": "Loojistiksii fi Bulchiinsa Konkolaataa"},
-                "description": {"en": "Vehicle management, garage, and inventory", "am": "የተሽከርካሪ አስተዳደር፣ ጋራጅ እና ዕቃ ግምጃ ቤት", "om": "Bulchiinsa konkolaataa, gaaraajii fi kuusaa meeshaalee"},
+                "title": {"en": "Logistics & Fleet", "am": "ሎጂስቲክስ እና መኪና አስተዳደር"},
+                "description": {"en": "Vehicle management, garage, and inventory", "am": "የተሽከርካሪ አስተዳደር፣ ጋራጅ እና ዕቃ ግምጃ ቤት"},
                 "icon": "fa-truck-fast"
             },
             "education_training": {
-                "title": {"en": "Education & Training", "am": "ትምህርት እና ስልጠና", "om": "Barnootaa fi Leenjii"},
-                "description": {"en": "Student registration, training, and academic records", "am": "የተማሪዎች ምዝገባ፣ ስልጠና እና የአካዳሚክ መዛግብት", "om": "Galmee barattootaa, leenjii fi galmeewwan akkaadaamii"},
+                "title": {"en": "Education & Training", "am": "ትምህርት እና ስልጠና"},
+                "description": {"en": "Student registration, training, and academic records", "am": "የተማሪዎች ምዝገባ፣ ስልጠና እና የአካዳሚክ መዛግብት"},
                 "icon": "fa-graduation-cap"
             },
             "hr": {
-                "title": {"en": "Human Resources", "am": "ሰው ሃብት አስተዳደር", "om": "Bulchiinsa Qabeenya Namaa"},
-                "description": {"en": "Talent acquisition, payroll, and operations", "am": "የሰራተኛ ቅጥር፣ የደመወዝ ክፍያ እና አስተዳደር", "om": "Qacarraa hojjettootaa, kaffaltii mindaa fi bulchiinsa"},
+                "title": {"en": "Human Resources", "am": "ሰው ሃብት አስተዳደር"},
+                "description": {"en": "Talent acquisition, payroll, and operations", "am": "የሰራተኛ ቅጥር፣ የደመወዝ ክፍያ እና አስተዳደር"},
                 "icon": "fa-users-gear"
             },
             "help_desk": {
-                "title": {"en": "IT Help Desk", "am": "የአይቲ እርዳታ ማዕከል", "om": "Wiirtuu Gargaarsa IT"},
-                "description": {"en": "Hardware maintenance, networking, and software support", "am": "የሃርድዌር ጥገና፣ ኔትወርክ እና ሶፍትዌር ድጋፍ", "om": "Suphaa hardweerii, networkii fi deeggarsa softweerii"},
+                "title": {"en": "IT Help Desk", "am": "የአይቲ እርዳታ ማዕከል"},
+                "description": {"en": "Hardware maintenance, networking, and software support", "am": "የሃርድዌር ጥገና፣ ኔትወርክ እና ሶፍትዌር ድጋፍ"},
                 "icon": "fa-headset"
             },
             "other": {
-                "title": {"en": "General Support & Admin", "am": "አጠቃላይ ድጋፍ እና አስተዳደር", "om": "Deeggarsa Waliigalaa fi Bulchiinsa"},
-                "description": {"en": "Reception, ICT support, finance, and administration", "am": "እንግዳ መቀበያ፣ ፋይናንስ እና አስተዳደር", "om": "Simannaa, deeggarsa ICT, faayinaansii fi bulchiinsa"},
+                "title": {"en": "General Support & Admin", "am": "አጠቃላይ ድጋፍ እና አስተዳደር"},
+                "description": {"en": "Reception, ICT support, finance, and administration", "am": "እንግዳ መቀበያ፣ ፋይናንስ እና አስተዳደር"},
                 "icon": "fa-building-shield"
             }
         }
@@ -2114,8 +1905,8 @@ def get_departments():
                 continue
             if s_key not in departments:
                 meta = category_meta.get(s_key, {
-                    "title": {"en": s_key.replace('_', ' ').title(), "am": s_key, "om": s_key.replace('_', ' ').title()},
-                    "description": {"en": "Department services and inquiries", "am": "የምድብ አገልግሎቶች", "om": "Tajaajilaa fi gaaffiiwwan kutaa"},
+                    "title": {"en": s_key.replace('_', ' ').title(), "am": s_key},
+                    "description": {"en": "Department services and inquiries", "am": "የምድብ አገልግሎቶች"},
                     "icon": "fa-folder"
                 })
                 departments[s_key] = {
@@ -2133,8 +1924,7 @@ def get_departments():
                 "id": row.sub_service_key,
                 "name": {
                     "en": row.sub_service_name,
-                    "am": clean_amharic or row.sub_service_name,
-                    "om": SUB_SERVICE_NAMES_OM.get(row.sub_service_key, row.sub_service_name)
+                    "am": clean_amharic or row.sub_service_name
                 },
                 "icon": "fa-file-lines"
             })
@@ -2296,14 +2086,12 @@ def register_fingerprint():
 # so every device plays the same pre-rendered audio.
 #
 # NOTE: OpenAI's TTS voices are optimized for English and are not an
-# officially documented Amharic or Afan Oromo voice. Test your exact
-# wording; if the pronunciation isn't good enough, only
-# _generate_tts_audio() needs to change to call a dedicated Amharic /
-# Afan Oromo TTS provider.
+# officially documented Amharic voice. Test your exact wording; if the
+# pronunciation isn't good enough, only _generate_tts_audio() needs to
+# change to call a dedicated Amharic TTS provider.
 # ----------------------------------------------------
 TTS_VOICE_BY_LANG = {
     'am': 'alloy',
-    'om': 'alloy',
     'en': 'alloy',
 }
 
@@ -2325,37 +2113,31 @@ def _generate_tts_audio(text, voice, file_path):
 
 
 # Each key is a *page*, not free text: the frontend asks
-# /api/voice-guide/<page_key>?lang=am|om|en. Without ?lang the language the
+# /api/voice-guide/<page_key>?lang=am|en. Without ?lang the language the
 # citizen already picked (session) is used, Amharic first.
 GUIDE_PHRASES = {
     'fingerprint_intro': {
         'am': 'እንኳን ደህና መጡ ወደ የኢትዮጵያ ፌዴራል ፖሊስ የደንበኞች አስተያየት ስርዓት። እባክዎ የጣት አሻራዎን በስክሪኑ ላይ ያድርጉ።',
-        'om': "Baga nagaan dhuftan sirna yaada maamiltootaa Poolisii Federaalaa Itiyoophiyaatti. Maaloo quba keessan skaanera irra kaa'aa.",
         'en': 'Welcome to the Ethiopian Federal Police Feedback System. Please place your finger on the sensor to begin.'
     },
     'welcome_language': {
-        'am': 'እባክዎ የሚፈልጉትን ቋንቋ ይምረጡ፣ አማርኛ፣ ኦሮምኛ ወይም እንግሊዝኛ።',
-        'om': 'Maaloo afaan barbaaddan filadhaa: Afaan Oromoo, Amaariffa ykn Ingiliffa.',
-        'en': 'Please select your preferred language: Amharic, Afan Oromo or English.'
+        'am': 'እባክዎ የሚፈልጉትን ቋንቋ ይምረጡ፣ አማርኛ ወይም እንግሊዝኛ።',
+        'en': 'Please select your preferred language, Amharic or English.'
     },
     'services_intro': {
         'am': 'እባክዎ አስተያየት መስጠት የሚፈልጉበትን አገልግሎት ይምረጡ። የሚፈልጉትን አገልግሎት ካላገኙ፣ ከታች ባለው ሳጥን ውስጥ ይጻፉ።',
-        'om': 'Maaloo tajaajila yaada irratti kennuu barbaaddan filadhaa. Yoo tajaajila barbaaddan hin arganne, kutaa gadii keessatti barreessaa.',
         'en': 'Please select the service you would like to give feedback about. If you cannot find it, write it in the box below.'
     },
     'feedback_intro': {
         'am': 'እባክዎ ደረጃዎን ይምረጡ እና አስተያየትዎን ይተይቡ ወይም በድምጽ ይቅዱ።',
-        'om': 'Maaloo madaallii keessan filadhaa, achiis yaada keessan barreessaa ykn sagaleen waraabaa.',
         'en': 'Please choose your rating, then type or record your feedback.'
     },
     'limit_reached': {
         'am': 'ዛሬ አስተያየት አስገብተዋል። እባክዎ ነገ ይሞክሩ።',
-        'om': "Har'a yaada galchiteetta. Maaloo boru yaalaa.",
         'en': 'You have already submitted feedback today. Please try again tomorrow.'
     },
     'thank_you': {
         'am': 'አገልግሎቱን ስለተጠቀሙ እናመሰግናለን!',
-        'om': 'Tajaajila keenya fayyadamtaniif galatoomaa!',
         'en': 'Thank you for using our service!'
     },
 }
@@ -2388,7 +2170,7 @@ def voice_guide(page_key):
 
 @app.route('/api/tts')
 def text_to_speech():
-    """?text=<guide phrase>&lang=am|om|en -> audio/mpeg (cached)."""
+    """?text=<guide phrase>&lang=am|en -> audio/mpeg (cached)."""
     text = (request.args.get('text') or '').strip()
     lang = get_lang()
 
@@ -2464,7 +2246,7 @@ def submit_feedback():
             message = msg('fp_required', lang)
             if is_json:
                 return jsonify({"status": "error", "message": message}), 403
-            return redirect(url_for('fingerprint', rescan=1, lang=lang))
+            return redirect(url_for('fingerprint'))
 
         if _has_submitted_today(fingerprint_credential_id):
             message = msg('daily_limit', lang)
@@ -2958,6 +2740,12 @@ def admin_settings():
         message=message,
         error=error
     )
+
+
+@app.route('/example-route')
+def example_route():
+    services = Service.query.all()
+    return render_template('services.html', services=services)
 
 
 @app.route('/admin/export/<format_type>')
