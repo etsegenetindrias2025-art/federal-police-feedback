@@ -4,55 +4,41 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ t.thank_you_title }} - {{ t.org_name }}</title>
-    <link rel="stylesheet" href="/static/css">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700;800&family=Noto+Sans+Ethiopic:wght@400;700&display=swap" rel="stylesheet">
     <style>
-        .thank-you-container {
-            text-align: center;
-            padding: 50px 20px;
-        }
-        .success-icon {
-            font-size: 60px;
-            color: #c5a059;
-            margin-bottom: 20px;
-        }
-        .success-icon.limit {
-            color: #d97706;
-        }
-        .thank-you-container h2 {
-            color: #0d1b2a;
-            margin-bottom: 15px;
-        }
-        .thank-you-container p {
-            color: #6c757d;
-            margin-bottom: 30px;
-            font-size: 1.1rem;
-        }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+               font-family: 'Montserrat', 'Noto Sans Ethiopic', sans-serif; color: #fff;
+               background: radial-gradient(circle at center, #0f172a, #090d16, #020408); }
+        .card { width: 100%; max-width: 560px; text-align: center; padding: 44px 28px; border-radius: 24px;
+                background: rgba(15, 23, 42, 0.95); border: 1px solid rgba(251, 191, 36, 0.4); }
+        .org { font-size: 13px; font-weight: 700; color: #f59e0b; margin: 0 0 24px; }
+        .icon { font-size: 60px; line-height: 1; color: #fbbf24; margin-bottom: 16px; }
+        .icon.limit { color: #d97706; }
+        h2 { margin: 0 0 12px; font-size: 24px; color: #fbbf24; }
+        p { margin: 0 0 28px; color: #cbd5e1; font-size: 16px; line-height: 1.6; }
+        .btn { display: inline-block; padding: 12px 28px; border-radius: 12px; text-decoration: none; font-weight: 800; font-size: 14px;
+               color: #0f172a; background: linear-gradient(to right, #f59e0b, #d97706); }
+        .btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
     </style>
 </head>
 <body>
-    <header>
-        <div class="logo-area">
-            <h1>Ethiopian Federal Police | የፌደራል ፖሊስ</h1>
-        </div>
-    </header>
-
-    <div class="container">
-        <div class="card thank-you-container">
-            {% if message == 'limit' %}
-                <div class="success-icon limit">&#9200;</div>
-                <h2>{{ t.limit_title }}</h2>
-                <p>{{ message_text }}</p>
-            {% else %}
-                <div class="success-icon">&#10003;</div>
-                <h2>{{ t.thank_you_title }}</h2>
-                <p>{{ message_text }}</p>
-            {% endif %}
-            <a href="/" class="btn btn-gold">{{ t.return_home }}</a>
-        </div>
+    <div class="card">
+        <p class="org">{{ t.org_name }}</p>
+        {% if message == 'limit' %}
+            <div class="icon limit">&#9200;</div>
+            <h2>{{ t.limit_title }}</h2>
+        {% else %}
+            <div class="icon">&#10003;</div>
+            <h2>{{ t.thank_you_title }}</h2>
+        {% endif %}
+        <p>{{ message_text }}</p>
+        <a href="/" class="btn">{{ t.return_home }}</a>
     </div>
 
-    <footer>
-        <p>&copy; 2026 Ethiopian Federal Police Citizen Satisfaction System. All Rights Reserved.</p>
-    </footer>
+    <script>
+        // Kiosk: return to the fingerprint page by itself so the next citizen can start.
+        setTimeout(function () { window.location.href = '/'; }, 10000);
+    </script>
 </body>
 </html>

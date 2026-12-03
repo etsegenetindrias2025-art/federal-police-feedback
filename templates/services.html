@@ -1,430 +1,227 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ethiopian Federal Police - Citizen Feedback System</title>
-
+    <title>{{ t.org_name }} - {{ t.choose_category }}</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@700;900&family=Montserrat:wght@500;700;800&family=Noto+Sans+Ethiopic:wght@400;700&display=swap" rel="stylesheet">
-
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700;800&family=Noto+Sans+Ethiopic:wght@400;700&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-gradient: radial-gradient(circle at center, #0f172a, #090d16, #020408);
-            --card-bg: rgba(15, 23, 42, 0.95);
-            --card-border: rgba(251, 191, 36, 0.4);
-            --card-shadow: 0 30px 60px rgba(0, 0, 0, 0.9), 0 0 40px rgba(251, 191, 36, 0.1);
-            --text-main: #ffffff;
-            --text-sub: #cbd5e1;
-            --header-border: #1e293b;
-            --lang-card-bg: linear-gradient(135deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.95));
-            --lang-card-border: rgba(251, 191, 36, 0.3);
-            --lang-card-hover: linear-gradient(135deg, rgba(30, 41, 59, 0.95), rgba(251, 191, 36, 0.18));
-            --lang-text-main: #fbbf24;
-            --lang-text-sub: #cbd5e1;
-            --default-card-bg: rgba(251, 191, 36, 0.15);
-            --default-card-border: rgba(251, 191, 36, 0.6);
-            --section-box-bg: rgba(15, 23, 42, 0.6);
-            --section-box-border: #1e293b;
-            --theme-btn-bg: rgba(255, 255, 255, 0.1);
-            --theme-btn-text: #fbbf24;
-            --theme-btn-border: rgba(251, 191, 36, 0.4);
-            --voice-btn-bg: rgba(251, 191, 36, 0.1);
-            --voice-btn-border: rgba(251, 191, 36, 0.3);
-            --voice-btn-text: #fbbf24;
-            --title-color-start: #fff7ed;
-            --title-color-mid: #fbbf24;
-            --title-color-end: #b45309;
-            --title-drop-shadow: rgba(251, 191, 36, 0.4);
-            --subtitle-color: #f59e0b;
+            --bg: radial-gradient(circle at center, #0f172a, #090d16, #020408);
+            --card-bg: rgba(15, 23, 42, 0.95); --card-border: rgba(251, 191, 36, 0.4);
+            --text: #ffffff; --sub: #cbd5e1; --line: #1e293b;
+            --tile-bg: linear-gradient(135deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.95));
+            --tile-border: rgba(251, 191, 36, 0.3); --tile-text: #fbbf24;
+            --box-bg: rgba(15, 23, 42, 0.6); --input-bg: rgba(2, 6, 23, 0.7);
+            --accent: #f59e0b;
         }
-
         body.light-theme {
-            --bg-gradient: linear-gradient(135deg, #fbfdff 0%, #f2f6fc 100%);
-            --card-bg: #ffffff;
-            --card-border: #cbd5e1;
-            --card-shadow: 0 20px 40px -15px rgba(15, 23, 42, 0.08);
-            --text-main: #0f172a;
-            --text-sub: #475569;
-            --header-border: #f1f5f9;
-            --lang-card-bg: #ffffff;
-            --lang-card-border: #e2e8f0;
-            --lang-card-hover: linear-gradient(135deg, #fffbeb, #fef3c7);
-            --lang-text-main: #1e293b;
-            --lang-text-sub: #64748b;
-            --default-card-bg: #fef3c7;
-            --default-card-border: #f59e0b;
-            --section-box-bg: #f8fafc;
-            --section-box-border: #e2e8f0;
-            --theme-btn-bg: #f1f5f9;
-            --theme-btn-text: #d97706;
-            --theme-btn-border: #cbd5e1;
-            --voice-btn-bg: #ffffff;
-            --voice-btn-border: #cbd5e1;
-            --voice-btn-text: #334155;
-            --title-color-start: #0f172a;
-            --title-color-mid: #1e293b;
-            --title-color-end: #b45309;
-            --title-drop-shadow: rgba(180, 83, 9, 0.15);
-            --subtitle-color: #b45309;
+            --bg: linear-gradient(135deg, #fbfdff 0%, #f2f6fc 100%);
+            --card-bg: #ffffff; --card-border: #cbd5e1;
+            --text: #0f172a; --sub: #475569; --line: #e2e8f0;
+            --tile-bg: #ffffff; --tile-border: #e2e8f0; --tile-text: #1e293b;
+            --box-bg: #f8fafc; --input-bg: #ffffff; --accent: #b45309;
         }
-
-        body {
-            font-family: 'Montserrat', 'Noto Sans Ethiopic', sans-serif;
-            background: var(--bg-gradient);
-            min-height: 100vh;
-            color: var(--text-main);
-            margin: 0;
-            padding: 20px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            transition: background 0.4s ease, color 0.4s ease;
-            box-sizing: border-box;
-        }
-
-        .main-card {
-            background: var(--card-bg);
-            backdrop-filter: blur(25px);
-            border: 1px solid var(--card-border);
-            box-shadow: var(--card-shadow);
-            width: 100%;
-            max-width: 768px;
-            padding: 30px;
-            border-radius: 24px;
-            position: relative;
-            box-sizing: border-box;
-            transition: background 0.4s ease, border-color 0.4s ease;
-        }
-
-        .theme-btn-container { position: absolute; top: 24px; right: 24px; }
-
-        .theme-toggle-btn {
-            background: var(--theme-btn-bg);
-            border: 1px solid var(--theme-btn-border);
-            color: var(--theme-btn-text);
-            padding: 6px 14px;
-            border-radius: 9999px;
-            font-size: 12px;
-            font-weight: 700;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .header-section {
-            text-align: center;
-            margin-bottom: 24px;
-            padding-bottom: 20px;
-            border-bottom: 1px solid var(--header-border);
-            padding-top: 10px;
-        }
-
-        .logo-img { width: 80px; height: 80px; object-fit: contain; margin: 0 auto 16px auto; display: block; }
-
-        .header-title {
-            font-family: 'Cinzel Decorative', 'Cinzel', serif;
-            background: linear-gradient(to bottom, var(--title-color-start) 0%, var(--title-color-mid) 50%, var(--title-color-end) 100%);
-            background-clip: text;
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            font-size: 24px;
-            font-weight: 900;
-            text-transform: uppercase;
-            margin: 0 0 4px 0;
-            filter: drop-shadow(0 4px 12px var(--title-drop-shadow));
-        }
-
-        .header-subtitle {
-            font-size: 13px;
-            letter-spacing: 1.5px;
-            text-transform: uppercase;
-            font-weight: 700;
-            color: var(--subtitle-color);
-            margin: 0;
-        }
-
-        .instruction-text {
-            font-size: 12px;
-            font-weight: 600;
-            text-align: center;
-            margin-bottom: 16px;
-            text-transform: uppercase;
-            color: var(--text-sub);
-            letter-spacing: 0.5px;
-        }
-
-        .lang-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 24px; }
-        @media (max-width: 640px) { .lang-grid { grid-template-columns: 1fr; } }
-
-        .lang-card {
-            background: var(--lang-card-bg);
-            border: 1px solid var(--lang-card-border);
-            border-radius: 16px;
-            padding: 16px;
-            text-align: center;
-            text-decoration: none;
-            display: block;
-            transition: all 0.35s ease;
-        }
-
-        .lang-card-default {
-            background: var(--default-card-bg) !important;
-            border-color: var(--default-card-border) !important;
-        }
-
-        .lang-card:hover {
-            transform: translateY(-4px);
-            border-color: #fbbf24;
-            background: var(--lang-card-hover);
-            box-shadow: 0 12px 24px rgba(251, 191, 36, 0.2);
-        }
-
-        .lang-card .main-lbl { font-weight: 700; font-size: 14px; color: var(--lang-text-main); display: block; margin-bottom: 2px; }
-        .lang-card .sub-lbl { font-size: 11px; color: var(--lang-text-sub); }
-
-        .voice-section {
-            background: var(--section-box-bg);
-            border: 1px solid var(--section-box-border);
-            border-radius: 16px;
-            padding: 16px;
-            margin-bottom: 16px;
-        }
-
-        .voice-title {
-            font-size: 11px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            text-align: center;
-            margin-bottom: 12px;
-            color: var(--subtitle-color);
-        }
-
-        .voice-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-
-        .voice-btn {
-            background: var(--voice-btn-bg);
-            border: 1px solid var(--voice-btn-border);
-            color: var(--voice-btn-text);
-            padding: 8px 14px;
-            border-radius: 8px;
-            font-size: 11px;
-            font-weight: 700;
-            cursor: pointer;
-            transition: all 0.3s ease;
-        }
-
-        .voice-btn:hover { background: rgba(251, 191, 36, 0.25); border-color: #fbbf24; transform: translateY(-2px); }
-
-        .footer-section {
-            margin-top: 20px;
-            padding-top: 16px;
-            border-top: 1px solid var(--header-border);
-            text-align: center;
-            font-size: 12px;
-            color: var(--text-sub);
-        }
+        * { box-sizing: border-box; }
+        body { font-family: 'Montserrat', 'Noto Sans Ethiopic', sans-serif; background: var(--bg); color: var(--text);
+               min-height: 100vh; margin: 0; padding: 20px; display: flex; align-items: center; justify-content: center; }
+        .card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 24px; width: 100%;
+                max-width: 860px; padding: 28px; position: relative; box-shadow: 0 30px 60px rgba(0,0,0,.35); }
+        .top-btn { position: absolute; top: 20px; background: var(--box-bg); border: 1px solid var(--tile-border);
+                   color: var(--accent); padding: 6px 14px; border-radius: 9999px; font: 700 12px inherit; font-family: inherit;
+                   cursor: pointer; text-decoration: none; display: inline-flex; gap: 6px; align-items: center; }
+        #theme-toggle { right: 20px; } #home-btn { left: 20px; }
+        header { text-align: center; padding: 30px 0 18px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+        header img { width: 72px; height: 72px; object-fit: contain; margin-bottom: 10px; }
+        header h1 { margin: 0 0 4px; font-size: 20px; color: var(--accent); }
+        header p { margin: 0; font-size: 14px; color: var(--sub); font-weight: 600; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+        .tile { background: var(--tile-bg); border: 1px solid var(--tile-border); color: var(--tile-text); border-radius: 16px;
+                padding: 18px 12px; text-align: center; cursor: pointer; font-family: inherit; font-weight: 700; font-size: 13px;
+                transition: transform .25s, border-color .25s, box-shadow .25s; }
+        .tile i { display: block; font-size: 26px; margin-bottom: 10px; color: var(--accent); }
+        .tile:hover, .tile:focus-visible { transform: translateY(-4px); border-color: #fbbf24; box-shadow: 0 10px 22px rgba(251,191,36,.2); outline: none; }
+        #sub-panel { display: none; }
+        .panel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+        .panel-head h2 { margin: 0; font-size: 15px; color: var(--accent); }
+        .back-link { background: none; border: 1px solid var(--tile-border); color: var(--sub); border-radius: 10px; padding: 6px 12px;
+                     cursor: pointer; font-family: inherit; font-weight: 700; font-size: 12px; }
+        .box { background: var(--box-bg); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-top: 20px; }
+        .box h3 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+        .box p { margin: 0 0 10px; font-size: 12px; color: var(--sub); line-height: 1.5; }
+        textarea { width: 100%; background: var(--input-bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+                   padding: 10px; font: 13px inherit; font-family: inherit; resize: vertical; }
+        textarea:focus { outline: 2px solid #fbbf24; }
+        .send { margin-top: 10px; background: linear-gradient(to right, #f59e0b, #d97706); color: #0f172a; border: 0; border-radius: 12px;
+                padding: 10px 20px; font: 800 13px inherit; font-family: inherit; cursor: pointer; }
+        .voice { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+        .voice button { background: var(--box-bg); border: 1px solid var(--tile-border); color: var(--accent); padding: 8px 14px;
+                        border-radius: 8px; font: 700 11px inherit; font-family: inherit; cursor: pointer; }
+        .flash { padding: 10px 14px; border-radius: 12px; margin-bottom: 14px; font-size: 13px; font-weight: 600; }
+        .flash.error { background: rgba(127,29,29,.85); color: #fecaca; border: 1px solid #ef4444; }
+        .flash.success { background: rgba(20,83,45,.85); color: #bbf7d0; border: 1px solid #22c55e; }
+        footer { text-align: center; font-size: 11px; color: var(--sub); margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+        @media (max-width: 520px) { .card { padding: 20px 14px; } #home-btn span, #theme-text { display: none; } }
     </style>
 </head>
 <body>
+<div class="card">
+    <a href="{{ url_for('welcome_page', lang=lang) }}" id="home-btn" class="top-btn"><i class="fa-solid fa-language"></i><span>{{ t.choose_language }}</span></a>
+    <button type="button" id="theme-toggle" class="top-btn" onclick="toggleTheme()" data-light-mode="{{ t.light_mode }}">
+        <i class="fa-solid fa-moon" id="theme-icon"></i><span id="theme-text">{{ t.dark_mode }}</span>
+    </button>
 
-    <div class="main-card">
+    <header>
+        <img src="{{ url_for('static', filename='images/police_logo.png') }}" alt="" onerror="this.style.display='none'">
+        <h1>{{ t.org_name }}</h1>
+        <p>{{ t.choose_category }}</p>
+    </header>
 
-        <div class="theme-btn-container">
-            <button onclick="toggleTheme()" id="theme-toggle" class="theme-toggle-btn" type="button">
-                <i class="fa-solid fa-moon" id="theme-icon"></i>
-                <span id="theme-text">Dark Mode</span>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+            <div class="flash {{ category }}">{{ message }}</div>
+        {% endfor %}
+    {% endwith %}
+
+    <!-- Step 1: main services (from the database via get_service_map) -->
+    <section id="main-panel">
+        <div class="grid">
+            {% for key, name in service_map.items() %}
+            <button type="button" class="tile" data-key="{{ key }}" data-name="{{ name }}" onclick="openService(this.dataset.key, this.dataset.name)">
+                <i class="fa-solid fa-folder-open" data-icon-for="{{ key }}"></i>{{ name }}
             </button>
+            {% endfor %}
         </div>
+    </section>
 
-        <div class="header-section">
-            <img src="{{ url_for('static', filename='images/police_logo.png') }}" alt="Federal Police Logo" class="logo-img" onerror="this.style.display='none'">
-            <h1 class="header-title">Ethiopian Federal Police</h1>
-            <p class="header-subtitle">Citizen Feedback System</p>
+    <!-- Step 2: sub-services of the chosen service -->
+    <section id="sub-panel">
+        <div class="panel-head">
+            <button type="button" class="back-link" onclick="showMain()"><i class="fa-solid fa-arrow-left"></i> {{ t.back }}</button>
+            <h2 id="sub-title">{{ t.select_sub_service }}</h2>
         </div>
+        <div class="grid" id="sub-grid"></div>
+    </section>
 
-        <div>
-            <p class="instruction-text">Please select your preferred language to begin :</p>
+    <!-- Unlisted request -->
+    <form class="box" method="post" action="{{ url_for('submit_unlisted') }}">
+        <input type="hidden" name="lang" value="{{ lang }}">
+        <h3>{{ t.unlisted_title }}</h3>
+        <p>{{ t.unlisted_help }}</p>
+        <textarea name="unlisted_request" rows="3" placeholder="{{ t.unlisted_placeholder }}"></textarea>
+        <button type="submit" class="send"><i class="fa-solid fa-paper-plane"></i> {{ t.submit_request }}</button>
+    </form>
 
-            <div class="lang-grid">
-                <a href="{{ url_for('services', lang='en') }}" class="lang-card lang-card-default">
-                    <span class="main-lbl" style="color: #fbbf24;">English</span>
-                    <span class="sub-lbl">Default Language</span>
-                </a>
-
-                <a href="{{ url_for('services', lang='am') }}" class="lang-card">
-                    <span class="main-lbl">አማርኛ</span>
-                    <span class="sub-lbl">Amharic</span>
-                </a>
-
-                <a href="{{ url_for('services', lang='om') }}" class="lang-card">
-                    <span class="main-lbl">Afaan Oromoo</span>
-                    <span class="sub-lbl">Afan Oromo</span>
-                </a>
-            </div>
+    <div class="box">
+        <h3 style="text-align:center">{{ t.audio_assistance }}</h3>
+        <div class="voice">
+            <button type="button" onclick="playEnglish('Please select the service you would like to give feedback about. If you cannot find it, write it in the box below.')">🔊 English</button>
+            <button type="button" onclick="playVoice('am', 'service')">🔊 አማርኛ</button>
+            <button type="button" onclick="playVoice('om', 'service')">🔊 Afaan Oromoo</button>
         </div>
-
-        <div class="voice-section">
-            <p class="voice-title">Audio Assistance / የድምጽ እርዳታ</p>
-            <div class="voice-buttons">
-                <button onclick="playEnglish('Please select your preferred language.')" class="voice-btn" type="button">🔊 English</button>
-                <button onclick="playVoice('am', 'language')" class="voice-btn" type="button">🔊 አማርኛ</button>
-                <button onclick="playVoice('om', 'language')" class="voice-btn" type="button">🔊 Afaan Oromoo</button>
-            </div>
-        </div>
-
-        <div class="footer-section">
-            <span>Ethiopian Federal Police &copy; 2026</span>
-        </div>
-
     </div>
 
-    <script>
-        /* ------------------------------------------------------------
-           VOICE GUIDE
-           - Amharic    : recordings in static/audio/Am/
-           - Afan Oromo : recordings in static/audio/Om/ (static/audio/afan.or/ as backup)
-           - English    : browser AI voice (speechSynthesis)
-        ------------------------------------------------------------ */
-        const VOICE_DEBUG = false;
+    <footer>{{ t.kiosk_footer }}</footer>
+</div>
 
-        const VOICE = {
-            am: {
-                folders: ['/static/audio/Am/', '/audio/Am/'],
-                files: { finger: ['Finger-am', 'Finger am'], language: 'Language', service: 'Service-1', rate: 'Rate', comment: 'Comment', thanks: 'Thanks-1' }
-            },
-            om: {
-                folders: ['/static/audio/Om/', '/static/audio/afan.or/', '/audio/Om/'],
-                files: { finger: 'Fingure', language: 'Kuankua', service: ['Service-or', 'Service or'], rate: ['Rate-or', 'Rate or'], comment: ['Comment-or', 'Comment or'], thanks: 'Th-1' }
-            }
-        };
+<script>
+    const LANG = "{{ lang }}";
+    const ICONS = { police_clearance: 'fa-id-card', complaint: 'fa-magnifying-glass', hospital: 'fa-hospital', logistics: 'fa-truck-fast',
+                    education_training: 'fa-graduation-cap', hr: 'fa-users-gear', help_desk: 'fa-headset', other: 'fa-building-shield' };
+    let DEPTS = {};
 
-        let currentAudio = null;
-        let currentResolve = null;
-        let playToken = 0;
-        let audioBlocked = false;
+    document.querySelectorAll('[data-icon-for]').forEach(el => {
+        el.className = 'fa-solid ' + (ICONS[el.dataset.iconFor] || 'fa-folder-open');
+    });
 
-        function voiceDebug(message) {
-            console.error(message);
-            if (!VOICE_DEBUG) return;
-            let box = document.getElementById('voice-debug');
-            if (!box) {
-                box = document.createElement('div');
-                box.id = 'voice-debug';
-                box.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#7f1d1d;color:#fff;padding:10px 14px;border-radius:10px;font:12px/1.4 monospace;word-break:break-all;white-space:pre-line';
-                document.body.appendChild(box);
-            }
-            box.textContent = message;
-            clearTimeout(box._timer);
-            box._timer = setTimeout(() => box.remove(), 9000);
-        }
+    // Sub-services come from the database through /api/departments.
+    fetch('/api/departments').then(r => r.json()).then(d => { if (!d.error) DEPTS = d; }).catch(() => {});
 
-        function stopAllVoice() {
-            playToken++;
-            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-            if (currentAudio) { currentAudio.pause(); currentAudio = null; }
-            if (currentResolve) { const done = currentResolve; currentResolve = null; done(); }
-        }
+    function goFeedback(service, sub) {
+        stopAllVoice();
+        const q = new URLSearchParams({ service: service, lang: LANG });
+        if (sub) q.set('sub_service', sub);
+        window.location.href = '/feedback?' + q.toString();
+    }
 
-        function playUrl(url, token) {
-            return new Promise(resolve => {
-                if (token !== playToken) return resolve(true);
-                const audio = new Audio(url);
-                currentAudio = audio;
-                currentResolve = () => resolve(true);
-                audio.onended = () => resolve(true);
-                audio.onerror = () => resolve(false);
-                audio.play().catch(err => {
-                    if (err && err.name === 'NotAllowedError') { audioBlocked = true; resolve(true); }
-                    else resolve(false);
-                });
-            });
-        }
-
-        async function explainFailure(tried) {
-            const lines = await Promise.all(tried.map(async url => {
-                try {
-                    const r = await fetch(url, { method: 'HEAD' });
-                    return `${url}  ->  HTTP ${r.status}${r.ok ? ' (file exists, but this browser cannot play it)' : ' (not found on server)'}`;
-                } catch (e) {
-                    return `${url}  ->  network error`;
-                }
-            }));
-            voiceDebug('Cannot play audio:\n' + lines.join('\n'));
-        }
-
-        async function playFile(cfg, candidates, token) {
-            const names = Array.isArray(candidates) ? candidates : [candidates];
-            const tried = [];
-            for (const folder of cfg.folders) {
-                for (const name of names) {
-                    const url = encodeURI(`${folder}${name}.m4a`);
-                    tried.push(url);
-                    if (await playUrl(url, token)) return;
-                }
-            }
-            if (token === playToken) explainFailure(tried.filter(u => !u.includes('%20')));
-        }
-
-        async function playVoice(langCode, ...keys) {
-            stopAllVoice();
-            const token = playToken;
-            const cfg = VOICE[langCode];
-            if (!cfg) return;
-            for (const key of keys) {
-                if (token !== playToken) return;
-                if (!cfg.files[key]) { console.warn(`No "${key}" recording set for "${langCode}"`); continue; }
-                await playFile(cfg, cfg.files[key], token);
-            }
-        }
-
-        function playEnglish(text) {
-            return new Promise(resolve => {
-                if (!('speechSynthesis' in window)) {
-                    voiceDebug('This browser has no text-to-speech.');
-                    return resolve();
-                }
-                stopAllVoice();
-                const token = playToken;
-                setTimeout(() => {
-                    if (token !== playToken) return resolve();
-                    const timer = setTimeout(resolve, Math.max(6000, text.length * 120));
-                    const finish = () => { clearTimeout(timer); resolve(); };
-                    const utterance = new SpeechSynthesisUtterance(text);
-                    utterance.lang = 'en-US';
-                    utterance.rate = 0.92;
-                    utterance.onend = finish;
-                    utterance.onerror = (e) => { if (e.error === 'not-allowed') audioBlocked = true; finish(); };
-                    window.speechSynthesis.speak(utterance);
-                }, 150);
-            });
-        }
-
-        window.addEventListener('DOMContentLoaded', () => {
-            if (localStorage.getItem('welcome-theme') === 'light') applyLightTheme();
+    function openService(key, name) {
+        const dept = DEPTS[key];
+        if (!dept || !dept.items || !dept.items.length) return goFeedback(key, '');   // no sub-services: go straight on
+        document.getElementById('sub-title').textContent = name;
+        const grid = document.getElementById('sub-grid');
+        grid.innerHTML = '';
+        dept.items.forEach(item => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'tile';
+            b.innerHTML = '<i class="fa-solid ' + (item.icon || 'fa-file-lines') + '"></i>';
+            b.appendChild(document.createTextNode(item.name[LANG] || item.name.en));
+            b.onclick = () => goFeedback(key, item.id);
+            grid.appendChild(b);
         });
+        document.getElementById('main-panel').style.display = 'none';
+        document.getElementById('sub-panel').style.display = 'block';
+    }
 
-        function toggleTheme() {
-            document.body.classList.contains('light-theme') ? applyDarkTheme() : applyLightTheme();
-        }
+    function showMain() {
+        document.getElementById('sub-panel').style.display = 'none';
+        document.getElementById('main-panel').style.display = 'block';
+    }
 
-        function applyLightTheme() {
-            document.body.classList.add('light-theme');
-            document.getElementById('theme-icon').className = 'fa-solid fa-sun';
-            document.getElementById('theme-text').innerText = 'Light Mode';
-            localStorage.setItem('welcome-theme', 'light');
-        }
+    /* ---------- Theme ---------- */
+    const TXT_DARK = document.getElementById('theme-text').textContent;
+    const TXT_LIGHT = document.getElementById('theme-toggle').dataset.lightMode;
+    function setTheme(light) {
+        document.body.classList.toggle('light-theme', light);
+        document.getElementById('theme-icon').className = light ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+        document.getElementById('theme-text').textContent = light ? TXT_LIGHT : TXT_DARK;
+        try { localStorage.setItem('welcome-theme', light ? 'light' : 'dark'); } catch (e) {}
+    }
+    function toggleTheme() { setTheme(!document.body.classList.contains('light-theme')); }
+    try { if (localStorage.getItem('welcome-theme') === 'light') setTheme(true); } catch (e) {}
 
-        function applyDarkTheme() {
-            document.body.classList.remove('light-theme');
-            document.getElementById('theme-icon').className = 'fa-solid fa-moon';
-            document.getElementById('theme-text').innerText = 'Dark Mode';
-            localStorage.setItem('welcome-theme', 'dark');
-        }
-    </script>
+    /* ---------- Voice guide (own recordings for am / om, browser voice for English) ---------- */
+    const VOICE = {
+        am: { folders: ['/static/audio/Am/', '/audio/Am/'], files: { service: 'Service-1' } },
+        om: { folders: ['/static/audio/Om/', '/static/audio/afan.or/', '/audio/Om/'], files: { service: ['Service-or', 'Service or'] } }
+    };
+    let currentAudio = null, currentResolve = null, playToken = 0;
+
+    function stopAllVoice() {
+        playToken++;
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+        if (currentResolve) { const done = currentResolve; currentResolve = null; done(); }
+    }
+    function playUrl(url, token) {
+        return new Promise(resolve => {
+            if (token !== playToken) return resolve(true);
+            const audio = new Audio(url);
+            currentAudio = audio; currentResolve = () => resolve(true);
+            audio.onended = () => resolve(true);
+            audio.onerror = () => resolve(false);
+            audio.play().catch(err => resolve(!!(err && err.name === 'NotAllowedError')));
+        });
+    }
+    async function playVoice(langCode, key) {
+        stopAllVoice();
+        const token = playToken, cfg = VOICE[langCode];
+        if (!cfg || !cfg.files[key]) return;
+        const names = [].concat(cfg.files[key]);
+        for (const folder of cfg.folders)
+            for (const name of names)
+                if (await playUrl(encodeURI(folder + name + '.m4a'), token)) return;
+    }
+    function playEnglish(text) {
+        if (!('speechSynthesis' in window)) return;
+        stopAllVoice();
+        setTimeout(() => {
+            const u = new SpeechSynthesisUtterance(text);
+            u.lang = 'en-US'; u.rate = 0.92;
+            window.speechSynthesis.speak(u);
+        }, 150);
+    }
+</script>
 </body>
 </html>
