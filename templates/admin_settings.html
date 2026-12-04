@@ -1,263 +1,440 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Settings - Ethiopian Federal Police</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-        body { background: #05070b; color: #f3f4f6; min-height: 100vh; display: flex; flex-direction: column; }
-        header { background: rgba(11, 15, 25, 0.95); backdrop-filter: blur(12px); padding: 18px 40px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.08); }
-        .logo-area { display: flex; align-items: center; gap: 15px; text-decoration: none; }
-        .logo-area img { width: 50px; height: 50px; object-fit: contain; }
-        .logo-area h1 { font-size: 20px; color: #fff; font-weight: 700; }
-        .logo-area p { font-size: 11px; color: #38bdf8; text-transform: uppercase; letter-spacing: 2px; font-weight: 600; }
-        .container { max-width: 800px; margin: 40px auto; padding: 0 20px; width: 100%; }
-        
-        .settings-card { background: #0f172a; border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 35px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); margin-bottom: 30px; }
-        h2 { font-size: 20px; color: #fff; margin-bottom: 8px; font-weight: 700; }
-        p.subtitle { color: #94a3b8; font-size: 13px; margin-bottom: 25px; }
-        
-        .form-group { margin-bottom: 20px; }
-        label { display: block; font-size: 13px; color: #cbd5e1; margin-bottom: 8px; font-weight: 600; }
-        input[type="text"], input[type="email"], input[type="password"], select { width: 100%; padding: 12px 16px; background: #1e293b; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; color: #fff; font-size: 14px; outline: none; transition: 0.3s; }
-        input:focus, select:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15); }
-        
-        .checkbox-group { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 14px; color: #cbd5e1; cursor: pointer; }
-        .checkbox-group input { width: 18px; height: 18px; accent-color: #38bdf8; cursor: pointer; }
-        
-        .btn-primary { background: #2563eb; color: #fff; padding: 12px 20px; border: none; border-radius: 10px; font-weight: 600; font-size: 14px; cursor: pointer; transition: 0.3s; margin-top: 10px; }
-        .btn-primary:hover { background: #1d4ed8; }
-        
-        .btn-success { background: #10b981; color: #fff; padding: 12px 20px; border: none; border-radius: 10px; font-weight: 600; font-size: 14px; cursor: pointer; transition: 0.3s; margin-top: 10px; }
-        .btn-success:hover { background: #059669; }
-
-        .btn-danger { background: #dc2626; color: #fff; padding: 12px 20px; border: none; border-radius: 10px; font-weight: 600; font-size: 14px; cursor: pointer; transition: 0.3s; margin-top: 10px; }
-        .btn-danger:hover { background: #b91c1c; }
-        
-
-        .alert-success { background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #34d399; padding: 12px 16px; border-radius: 10px; margin-bottom: 20px; font-size: 14px; }
-        .alert-error { background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; color: #f87171; padding: 12px 16px; border-radius: 10px; margin-bottom: 20px; font-size: 14px; }
-        
-        .section-divider { border: 0; border-top: 1px solid rgba(255,255,255,0.08); margin: 30px 0; }
-        .crud-title { font-size: 16px; font-weight: 600; margin-bottom: 15px; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin Settings - Ethiopian Federal Police</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif}
+body{background:#05070b;color:#f3f4f6;min-height:100vh;display:flex;flex-direction:column}
+header{background:rgba(11,15,25,.95);padding:18px 40px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,.08);gap:15px}
+.logo-area{display:flex;align-items:center;gap:15px;text-decoration:none}
+.logo-area img{width:50px;height:50px;object-fit:contain}
+.logo-area h1{font-size:20px;color:#fff;font-weight:700}
+.logo-area p{font-size:11px;color:#38bdf8;text-transform:uppercase;letter-spacing:2px;font-weight:600}
+.back-link{color:#94a3b8;text-decoration:none;font-weight:600;font-size:14px}
+.back-link:hover{color:#38bdf8}
+.layout{max-width:1250px;margin:30px auto;padding:0 20px;width:100%;display:grid;grid-template-columns:240px 1fr;gap:25px;align-items:start}
+.nav{position:sticky;top:20px;background:#0f172a;border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:4px}
+.nav button{background:none;border:0;color:#94a3b8;text-align:left;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer}
+.nav button:hover{background:#1e293b;color:#fff}
+.nav button.active{background:#2563eb;color:#fff}
+.panel{display:none}.panel.active{display:block}
+.card{background:#0f172a;border:1px solid rgba(255,255,255,.08);border-radius:20px;padding:30px;box-shadow:0 10px 30px rgba(0,0,0,.5);margin-bottom:25px}
+h2{font-size:20px;color:#fff;margin-bottom:8px;font-weight:700}
+h3{font-size:15px;font-weight:600;margin:0 0 14px;color:#38bdf8}
+.subtitle{color:#94a3b8;font-size:13px;margin-bottom:22px;line-height:1.6}
+.form-group{margin-bottom:16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+label{display:block;font-size:13px;color:#cbd5e1;margin-bottom:7px;font-weight:600}
+input[type=text],input[type=email],input[type=password],input[type=number],input[type=date],input[type=file],select,textarea{width:100%;padding:11px 14px;background:#1e293b;border:1px solid rgba(255,255,255,.1);border-radius:10px;color:#fff;font-size:14px;outline:none;transition:.3s}
+textarea{min-height:90px;resize:vertical;font-family:Consolas,monospace;font-size:13px}
+input:focus,select:focus,textarea:focus{border-color:#38bdf8;box-shadow:0 0 0 3px rgba(56,189,248,.15)}
+input::placeholder,textarea::placeholder{color:#64748b}
+select option{background:#1e293b;color:#fff}
+input[readonly]{background:#151e32;color:#94a3b8}
+.chk{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:14px;color:#cbd5e1;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:#38bdf8}
+.btn{padding:10px 18px;border:none;border-radius:10px;font-weight:600;font-size:13px;cursor:pointer;transition:.3s;margin-top:6px;color:#fff}
+.btn-primary{background:#2563eb}.btn-primary:hover{background:#1d4ed8}
+.btn-success{background:#10b981}.btn-success:hover{background:#059669}
+.btn-danger{background:#dc2626}.btn-danger:hover{background:#b91c1c}
+.btn-muted{background:#334155}.btn-muted:hover{background:#475569}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.alert-success,.alert-error{padding:12px 16px;border-radius:10px;margin-bottom:20px;font-size:14px}
+.alert-success{background:rgba(16,185,129,.15);border:1px solid #10b981;color:#34d399}
+.alert-error{background:rgba(239,68,68,.15);border:1px solid #ef4444;color:#f87171}
+hr{border:0;border-top:1px solid rgba(255,255,255,.08);margin:26px 0}
+.help{font-size:12px;color:#64748b;margin-top:6px;line-height:1.5}
+.req{color:#f87171}
+.tbl-wrap{overflow-x:auto;margin-bottom:18px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid rgba(255,255,255,.06);vertical-align:middle}
+th{background:#1a2234;color:#9ca3af;font-size:11px;text-transform:uppercase}
+.pill{display:inline-block;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700}
+.pill.on{background:rgba(16,185,129,.15);color:#34d399}
+.pill.off{background:rgba(239,68,68,.15);color:#f87171}
+.pill.warn{background:rgba(245,158,11,.15);color:#fbbf24}
+.row-actions{display:flex;gap:6px;flex-wrap:wrap}
+.row-actions form{display:inline}
+.row-actions .btn{margin:0;padding:6px 10px;font-size:12px}
+details{background:#0b1220;border:1px solid #1f2937;border-radius:12px;padding:12px 14px;margin:8px 0}
+summary{cursor:pointer;font-size:13px;font-weight:600;color:#e5e7eb}
+details[open] summary{margin-bottom:12px}
+.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.info-box{background:#1e293b;border-radius:12px;padding:14px}
+.info-box span{display:block;font-size:11px;color:#9ca3af;text-transform:uppercase;margin-bottom:5px}
+.info-box b{font-size:15px;color:#fff}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.nav{position:static;flex-direction:row;flex-wrap:wrap}.grid2{grid-template-columns:1fr}}
+@media(max-width:650px){header{padding:15px 20px;flex-direction:column;align-items:flex-start}.card{padding:20px 16px}.btn{width:100%}.row-actions .btn{width:auto}}
+</style>
 </head>
 <body>
-    <header>
-        <a href="{{ url_for('admin_dashboard') }}" class="logo-area">
-            <img src="{{ url_for('static', filename='images/police_logo.png') }}" alt="Logo">
-            <div>
-                <h1>Ethiopian Federal Police</h1>
-                <p>Feedback Management System</p>
-            </div>
-        </a>
-        <a href="{{ url_for('admin_dashboard') }}" style="color:#94a3b8; text-decoration:none; font-weight:600; font-size: 14px;">← Back to Dashboard</a>
-    </header>
 
-    <div class="container">
-        {% if message %}
-            <div class="alert-success">{{ message }}</div>
-        {% endif %}
-        {% if error %}
-            <div class="alert-error">{{ error }}</div>
-        {% endif %}
+{# ---------- helpers ---------- #}
+{% macro tf(t) %}<input type="hidden" name="tab" value="{{ t }}">{% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}{% endmacro %}
+{% macro inp(label, name, val='', type='text', ph='', req=false, hint='', ml=150) %}
+<div class="form-group"><label>{{ label }}{% if req %} <span class="req">*</span>{% endif %}</label>
+<input type="{{ type }}" name="{{ name }}" value="{{ val if type != 'password' else '' }}" placeholder="{{ ph }}" {% if type in ['text','email'] %}maxlength="{{ ml }}"{% endif %} {% if req %}required{% endif %} {% if type == 'password' %}autocomplete="new-password"{% endif %}>
+{% if hint %}<p class="help">{{ hint }}</p>{% endif %}</div>
+{% endmacro %}
+{% macro sel(label, name, opts, cur='') %}
+<div class="form-group"><label>{{ label }}</label><select name="{{ name }}">
+{% for o in opts %}<option value="{{ o[0] }}" {% if cur|string == o[0]|string %}selected{% endif %}>{{ o[1] }}</option>{% endfor %}
+</select></div>
+{% endmacro %}
+{% macro chk(name, label, on=false) %}
+<label class="chk"><input type="checkbox" name="{{ name }}" value="1" {% if on %}checked{% endif %}> {{ label }}</label>
+{% endmacro %}
+{% macro pill(on, yes='Active', no='Inactive') %}<span class="pill {{ 'on' if on else 'off' }}">{{ yes if on else no }}</span>{% endmacro %}
 
-        <!-- System Preferences Section -->
-        <div class="settings-card">
-            <h2>System Preferences</h2>
-            <p class="subtitle">Configure report defaults and notification routing channels.</p>
-            
-            <form method="POST">
-                <div class="form-group">
-                    <label>Administrator Username</label>
-                    <input type="text" name="admin_username" value="{{ session.get('admin_user', 'admin_federal_police') }}" readonly style="background: #151e32; color: #94a3b8;">
-                </div>
-                
-                <div class="form-group">
-                    <label>System Notification Email</label>
-                    <input type="email" name="notification_email" value="feedback.admin@police.gov.et">
-                </div>
-                
-                <div class="form-group">
-                    <label>Default Export Format Preference</label>
-                    <select name="export_format">
-                        <option value="excel" selected>Excel (.xlsx)</option>
-                        <option value="pdf">PDF (.pdf)</option>
-                        <option value="word">Word (.docx)</option>
-                    </select>
-                </div>
+{% set c = cfg if cfg is defined and cfg else {} %}
+{% set su = is_general | default(false) %}
+{% set langs = languages if languages is defined and languages else [] %}
+{% set svc_list = services if services is defined and services else [] %}
+{% set lang_opts = [] %}
+{% for l in langs %}{% set _ = lang_opts.append((l.code, l.name)) %}{% endfor %}
+{% set svc_opts = [] %}
+{% if service_map is defined %}{% for k, n in service_map.items() %}{% set _ = svc_opts.append((k, n)) %}{% endfor %}{% endif %}
+{% set role_opts = [('super_admin','Super Admin'),('service_admin','Service Admin'),('viewer','Viewer')] %}
 
-                <div class="form-group" style="margin-top: 25px;">
-                    <label style="margin-bottom: 12px;">Notification Alerts</label>
-                    <label class="checkbox-group">
-                        <input type="checkbox" name="alert_new_feedback" checked> Receive instant email alerts for new citizen feedback
-                    </label>
-                </div>
-                
-                <button type="submit" name="action" value="preferences" class="btn-primary">Save All Preferences</button>
-            </form>
-        </div>
-        
+<header>
+    <a href="{{ url_for('admin_dashboard') }}" class="logo-area">
+        <img src="{{ url_for('static', filename='images/police_logo.png') }}" alt="Police Logo">
+        <div><h1>Ethiopian Federal Police</h1><p>Feedback Management System</p></div>
+    </a>
+    <a href="{{ url_for('admin_dashboard') }}" class="back-link">← Back to Dashboard</a>
+</header>
 
-        <!-- ጄኔራል አድሚን ብቻ የሚያያቸው የ CRUD ክፍሎች (ማለትም is_general እውነት ሲሆን) -->
-        {% if is_general %}
-            <!-- 1. Main Services Management (CRUD) -->
-            <div class="settings-card">
-                <h2>Main Services Management (CRUD)</h2>
-                <p class="subtitle">Add, Update, or Delete the main services provided by the Federal Police.</p>
-                
-                <h3 class="crud-title" style="color: #38bdf8;">1. Add New Main Service</h3>
-                <form method="POST">
-                    <div class="form-group">
-                        <label>Service Key (e.g., traffic_control)</label>
-                        <input type="text" name="service_key" placeholder="Enter a unique code without spaces" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Service Name (e.g., Traffic Control)</label>
-                        <input type="text" name="service_name" placeholder="Enter the display name" required>
-                    </div>
-                    <button type="submit" name="action" value="add_service" class="btn-primary">Add Service</button>
-                </form>
+<div class="layout">
+<nav class="nav" id="nav">
+    <button data-tab="general">1. General</button>
+    {% if su %}
+    <button data-tab="languages">2. Languages</button>
+    <button data-tab="services">3. Services</button>
+    <button data-tab="admins">4. Administrators</button>
+    {% endif %}
+    <button data-tab="security">5. Security</button>
+    {% if su %}
+    <button data-tab="notifications">6. Notifications</button>
+    <button data-tab="feedback">7. Feedback Settings</button>
+    <button data-tab="database">8. Database &amp; Backup</button>
+    <button data-tab="logs">9. Activity Logs</button>
+    <button data-tab="system">10. System Info</button>
+    {% endif %}
+</nav>
 
-                <hr class="section-divider">
+<main>
+{% if message %}<div class="alert-success">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert-error">{{ error }}</div>{% endif %}
 
-                <h3 class="crud-title" style="color: #10b981;">2. Update Existing Main Service</h3>
-                <form method="POST">
-                    <div class="form-group">
-                        <label>Select Service to Update</label>
-                        <select name="service_key" required>
-                            <option value="" disabled selected>-- Select a Service --</option>
-                            {% for key, name in service_map.items() %}
-                                <option value="{{ key }}">{{ name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>New Service Name</label>
-                        <input type="text" name="new_service_name" placeholder="Enter the updated display name" required>
-                    </div>
-                    <button type="submit" name="action" value="update_service" class="btn-success">Update Service</button>
-                </form>
-
-                <hr class="section-divider">
-
-                <h3 class="crud-title" style="color: #ef4444;">3. Delete Main Service</h3>
-                <form method="POST">
-                    <div class="form-group">
-                        <label>Select Service to Delete</label>
-                        <select name="service_key" required>
-                            <option value="" disabled selected>-- Select a Service --</option>
-                            {% for key, name in service_map.items() %}
-                                <option value="{{ key }}">{{ name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <button type="submit" name="action" value="delete_service" class="btn-danger" onclick="return confirm('Are you sure you want to delete this service and all its sub-services?');">Delete Service</button>
-                </form>
-            </div>
-            
-
-            <!-- 2. Sub-Services Management (CRUD) -->
-            <div class="settings-card">
-                <h2>Sub-Services Management (CRUD)</h2>
-                <p class="subtitle">Add, Update, or Delete sub-services belonging to any main service category.</p>
-                
-                <h3 class="crud-title" style="color: #38bdf8;">1. Add New Sub-Service</h3>
-                <form method="POST">
-                    <div class="form-group">
-                        <label>Select Parent Main Service</label>
-                        <select name="parent_service_key" required>
-                            <option value="" disabled selected>-- Select Parent Service --</option>
-                            {% for key, name in service_map.items() %}
-                                <option value="{{ key }}">{{ name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Sub-Service Key (e.g., speed_ticket)</label>
-                        <input type="text" name="sub_service_key" placeholder="Enter unique code without spaces" required>
-                    </div>
-                    <div class="form-group">
-                        <label>Sub-Service Name (e.g., Speed Ticket Processing)</label>
-                        <input type="text" name="sub_service_name" placeholder="Enter sub-service display name" required>
-                    </div>
-                    <button type="submit" name="action" value="add_sub_service" class="btn-primary">Add Sub-Service</button>
-                </form>
-
-                <hr class="section-divider">
-
-                <h3 class="crud-title" style="color: #10b981;">2. Update Existing Sub-Service</h3>
-                <form method="POST">
-                    <div class="form-group">
-                        <label>Select Main Service</label>
-                        <select name="parent_service_key" required>
-                            <option value="" disabled selected>-- Select Parent Service --</option>
-                            {% for key, name in service_map.items() %}
-                                <option value="{{ key }}">{{ name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Sub-Service Key (Exact key to update)</label>
-                        <input type="text" name="sub_service_key" placeholder="Enter the exact sub-service key" required>
-                    </div>
-                    <div class="form-group">
-                        <label>New Sub-Service Name</label>
-                        <input type="text" name="new_sub_service_name" placeholder="Enter new updated name" required>
-                    </div>
-                    <button type="submit" name="action" value="update_sub_service" class="btn-success">Update Sub-Service</button>
-                </form>
-
-                <hr class="section-divider">
-                
-
-                <h3 class="crud-title" style="color: #ef4444;">3. Delete Sub-Service</h3>
-                <form method="POST">
-                    <div class="form-group">
-                        <label>Select Main Service</label>
-                        <select name="parent_service_key" required>
-                            <option value="" disabled selected>-- Select Parent Service --</option>
-                            {% for key, name in service_map.items() %}
-                                <option value="{{ key }}">{{ name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Sub-Service Key to Delete</label>
-                        <input type="text" name="sub_service_key" placeholder="Enter exact sub-service key" required>
-                    </div>
-                    <button type="submit" name="action" value="delete_sub_service" class="btn-danger" onclick="return confirm('Are you sure you want to delete this sub-service?');">Delete Sub-Service</button>
-                </form>
-            </div>
-        {% endif %}
-
-        <!-- Security & Password Section (ለሁሉም አድሚኖች ይታያል) -->
-        <div class="settings-card">
-            <h2>Security & Password</h2>
-            <p class="subtitle">Update your secure administrative credentials.</p>
-            
-            <form method="POST">
-                <div class="form-group">
-                    <label>Current Password</label>
-                    <input type="password" name="current_password" placeholder="••••••••••••" required>
-                </div>
-                <div class="form-group">
-                    <label>New Password</label>
-                    <input type="password" name="new_password" placeholder="••••••••••••" required>
-                </div>
-                <button type="submit" name="action" value="password" class="btn-danger">Update Password</button>
-            </form>
-        </div>
+<!-- 1. GENERAL -->
+<section class="panel" id="tab-general"><div class="card">
+<h2>1. General System Settings</h2>
+<p class="subtitle">System identity, defaults and email notification switch.</p>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('general') }}
+    {{ inp('Administrator Username','admin_username', session.get('admin_user','admin_federal_police')) }}
+    <div class="grid2">
+        {{ inp('System Name','system_name', c.get('system_name','Feedback Management System'), req=true, ml=100) }}
+        {{ inp('Organization Name','org_name', c.get('org_name','Ethiopian Federal Police'), req=true, ml=150) }}
+        {{ inp('Organization Phone','org_phone', c.get('org_phone','')) }}
+        {{ inp('Organization Address','org_address', c.get('org_address',''), ml=200) }}
+        {{ sel('Default Language','default_language', lang_opts or [('en','English'),('am','Amharic'),('om','Afaan Oromoo')], c.get('default_language', 'en')) }}
+        {{ sel('Default Export Format','export_format', [('excel','Excel (.xlsx)'),('pdf','PDF (.pdf)'),('word','Word (.docx)')], export_format | default('excel')) }}
     </div>
+    {{ inp('System Notification Email','notification_email', notification_email | default('feedback.admin@police.gov.et'), 'email') }}
+    {{ chk('email_notifications_enabled','Enable email notifications', c.get('email_notifications_enabled', true)) }}
+    {{ chk('alert_new_feedback','Send instant alerts for new citizen feedback', alert_new_feedback | default(true)) }}
+    <button class="btn btn-primary" name="action" value="preferences">Save General Settings</button>
+</form></div></section>
+
+{% if su %}
+<!-- 2. LANGUAGES -->
+<section class="panel" id="tab-languages"><div class="card">
+<h2>2. Language Management</h2>
+<p class="subtitle">Add and edit languages, enable or disable them, choose the default, and manage translations and audio guidance.</p>
+<div class="tbl-wrap"><table>
+<tr><th>Code</th><th>Name</th><th>Native</th><th>Status</th><th>Default</th><th>Actions</th></tr>
+{% for l in langs %}
+<tr><td>{{ l.code }}</td><td>{{ l.name }}</td><td>{{ l.native_name or '' }}</td><td>{{ pill(l.enabled) }}</td>
+<td>{% if l.is_default %}<span class="pill warn">Default</span>{% endif %}</td>
+<td><div class="row-actions">
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('languages') }}<input type="hidden" name="code" value="{{ l.code }}">
+<button class="btn btn-muted" name="action" value="toggle_language">{{ 'Disable' if l.enabled else 'Enable' }}</button>
+{% if l.enabled and not l.is_default %}<button class="btn btn-success" name="action" value="set_default_language">Make default</button>{% endif %}</form>
+</div>
+<details><summary>Edit</summary>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('languages') }}<input type="hidden" name="old_code" value="{{ l.code }}">
+<div class="grid2">{{ inp('Code','code', l.code, req=true, ml=10) }}{{ inp('Name','name', l.name, req=true, ml=60) }}</div>
+{{ inp('Native name','native_name', l.native_name or '', ml=60) }}
+<button class="btn btn-success" name="action" value="edit_language">Save</button></form></details></td></tr>
+{% else %}<tr><td colspan="6" class="help">No languages configured yet.</td></tr>{% endfor %}
+</table></div>
+
+<h3>Add New Language</h3>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('languages') }}
+<div class="grid2">{{ inp('Language Code','code','', ph='ti', req=true, ml=10, hint='ISO code, e.g. ti, so, aa.') }}{{ inp('English Name','name','', ph='Tigrinya', req=true, ml=60) }}</div>
+{{ inp('Native Name','native_name','', ph='ትግርኛ', ml=60) }}
+<button class="btn btn-primary" name="action" value="add_language">Add Language</button></form>
+<hr>
+<h3>Translations</h3>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('languages') }}
+<div class="grid2">
+{{ sel('Language','tr_language', lang_opts) }}
+{{ sel('Page','tr_page', [('kiosk_welcome','Kiosk - Welcome'),('kiosk_services','Kiosk - Services'),('kiosk_rating','Kiosk - Rating'),('kiosk_comment','Kiosk - Comment'),('kiosk_thanks','Kiosk - Thank you'),('admin_login','Admin - Login')]) }}
+</div>
+{{ inp('Translation Key','tr_key','', ph='welcome_title', req=true, ml=80) }}
+<div class="form-group"><label>Translated Text <span class="req">*</span></label><textarea name="tr_text" required style="font-family:inherit"></textarea></div>
+<button class="btn btn-primary" name="action" value="save_translation">Save Translation</button></form>
+<hr>
+<h3>Audio Guidance</h3>
+<form method="POST" action="{{ url_for('admin_settings') }}" enctype="multipart/form-data">{{ tf('languages') }}
+<div class="grid2">
+{{ sel('Language','audio_language', lang_opts) }}
+{{ sel('Page','audio_page', [('kiosk_welcome','Kiosk - Welcome'),('kiosk_services','Kiosk - Services'),('kiosk_rating','Kiosk - Rating'),('kiosk_comment','Kiosk - Comment'),('kiosk_thanks','Kiosk - Thank you')]) }}
+</div>
+<div class="form-group"><label>Audio file</label><input type="file" name="audio_file" accept="audio/*" required><p class="help">MP3, WAV or WebM. One clip per language and page.</p></div>
+<button class="btn btn-primary" name="action" value="upload_audio">Upload Audio</button></form>
+</div></section>
+
+<!-- 3. SERVICES -->
+<section class="panel" id="tab-services"><div class="card">
+<h2>3. Service Management</h2>
+<p class="subtitle">Services linked to feedback cannot be deleted; deactivate them instead. Inactive services disappear from the kiosk but keep their history.</p>
+<div class="tbl-wrap"><table>
+<tr><th>Key</th><th>English</th><th>Feedbacks</th><th>Status</th><th>On kiosk</th><th>Actions</th></tr>
+{% for s in svc_list %}
+<tr><td>{{ s.key }}</td><td>{{ s.name_en }}</td><td>{{ s.feedback_count | default(0) }}</td><td>{{ pill(s.active) }}</td><td>{{ pill(s.show_on_kiosk, 'Visible', 'Hidden') }}</td>
+<td><div class="row-actions">
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('services') }}<input type="hidden" name="service_key" value="{{ s.key }}">
+<button class="btn btn-muted" name="action" value="toggle_service">{{ 'Deactivate' if s.active else 'Activate' }}</button>
+<button class="btn btn-muted" name="action" value="toggle_service_kiosk">{{ 'Hide from kiosk' if s.show_on_kiosk else 'Show on kiosk' }}</button>
+<button class="btn btn-danger" name="action" value="delete_service" {% if s.feedback_count | default(0) > 0 %}disabled title="Linked to feedback: deactivate instead"{% else %}onclick="return confirm('Delete this service permanently?');"{% endif %}>Delete</button></form></div>
+<details><summary>Edit names</summary>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('services') }}<input type="hidden" name="service_key" value="{{ s.key }}">
+{{ inp('English Name','new_service_name', s.name_en, req=true, ml=100) }}
+{{ inp('Amharic Name','new_amharic_name', s.name_am or '') }}
+{{ inp('Afaan Oromoo Name','new_oromo_name', s.name_om or '') }}
+<button class="btn btn-success" name="action" value="update_service">Save</button></form></details></td></tr>
+{% else %}<tr><td colspan="6" class="help">No services found.</td></tr>{% endfor %}
+</table></div>
+
+<h3>Add Main Service</h3>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('services') }}
+{{ inp('Service Key','service_key','', ph='traffic_control', req=true, hint='Unique code: letters, numbers, underscore or hyphen.') }}
+<div class="grid2">{{ inp('English Name','service_name','', req=true, ml=100) }}{{ inp('Amharic Name','amharic_name','', ph='የአማርኛ ስም') }}</div>
+{{ inp('Afaan Oromoo Name','oromo_name','', ph='Maqaa Afaan Oromoo') }}
+{{ chk('show_on_kiosk','Show on public kiosk', true) }}
+<button class="btn btn-primary" name="action" value="add_service">Add Main Service</button></form>
+<hr>
+<h3>Sub-Services</h3>
+{% if sub_service_map is defined %}
+<div class="tbl-wrap"><table><tr><th>Parent</th><th>Key</th><th>Name</th><th>Actions</th></tr>
+{% for pk, subs in sub_service_map.items() %}{% for sk, sn in subs.items() %}
+<tr><td>{{ service_map.get(pk, pk) if service_map is defined else pk }}</td><td>{{ sk }}</td><td>{{ sn }}</td>
+<td><div class="row-actions"><form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('services') }}
+<input type="hidden" name="parent_service_key" value="{{ pk }}"><input type="hidden" name="sub_service_key" value="{{ sk }}">
+<button class="btn btn-muted" name="action" value="toggle_sub_service">Activate / Deactivate</button></form></div>
+<details><summary>Edit names</summary>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('services') }}
+<input type="hidden" name="parent_service_key" value="{{ pk }}"><input type="hidden" name="sub_service_key" value="{{ sk }}">
+{{ inp('English Name','new_sub_service_name', sn, req=true, ml=100) }}
+{{ inp('Amharic Name','new_amharic_name','') }}{{ inp('Afaan Oromoo Name','new_oromo_name','') }}
+<button class="btn btn-success" name="action" value="update_sub_service">Save</button></form></details></td></tr>
+{% endfor %}{% endfor %}</table></div>
+{% endif %}
+<h3>Add Sub-Service</h3>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('services') }}
+{{ sel('Parent Main Service','parent_service_key', svc_opts) }}
+{{ inp('Sub-Service Key','sub_service_key','', ph='speed_ticket', req=true) }}
+<div class="grid2">{{ inp('English Name','sub_service_name','', req=true, ml=100) }}{{ inp('Amharic Name','amharic_name','') }}</div>
+{{ inp('Afaan Oromoo Name','oromo_name','') }}
+<button class="btn btn-primary" name="action" value="add_sub_service">Add Sub-Service</button></form>
+</div></section>
+
+<!-- 4. ADMINISTRATORS -->
+<section class="panel" id="tab-admins"><div class="card">
+<h2>4. Administrator Management</h2>
+<p class="subtitle">Create accounts, assign roles and permissions, and reset passwords. Only the Super Admin sees this page.</p>
+{% set perm_list = [('view','View feedback'),('classify','Classify &amp; resolve'),('tag','Manage tags'),('export','Export reports'),('settings','Change settings')] %}
+<div class="tbl-wrap"><table><tr><th>Username</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th></tr>
+{% for a in (admins if admins is defined and admins else []) %}
+<tr><td>{{ a.username }}</td><td>{{ a.full_name or '' }}</td><td>{{ a.email or '' }}</td><td>{{ a.role }}</td><td>{{ pill(a.active) }}</td><td>{{ a.last_login or '—' }}</td>
+<td><div class="row-actions"><form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('admins') }}<input type="hidden" name="admin_id" value="{{ a.id }}">
+<button class="btn btn-muted" name="action" value="toggle_admin" {% if a.username == session.get('admin_user') %}disabled title="You cannot deactivate yourself"{% endif %}>{{ 'Deactivate' if a.active else 'Activate' }}</button></form></div>
+<details><summary>Edit / permissions</summary>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('admins') }}<input type="hidden" name="admin_id" value="{{ a.id }}">
+{{ inp('Full name','full_name', a.full_name or '') }}{{ inp('Email','email', a.email or '', 'email') }}
+{{ sel('Role','role', role_opts, a.role) }}
+{{ sel('Assigned service','assigned_service', [('','All services')] + svc_opts, a.assigned_service or '') }}
+{% for pk, pl in perm_list %}<label class="chk"><input type="checkbox" name="perm_{{ pk }}" value="1" {% if a.permissions and pk in a.permissions %}checked{% endif %}> {{ pl|safe }}</label>{% endfor %}
+<button class="btn btn-success" name="action" value="edit_admin">Save</button></form>
+<hr>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('admins') }}<input type="hidden" name="admin_id" value="{{ a.id }}">
+{{ inp('Temporary password','temp_password','', 'password', hint='Stored hashed. The admin must change it at next login.') }}
+<button class="btn btn-danger" name="action" value="reset_admin_password" onclick="return confirm('Reset this administrator\'s password?');">Reset Password</button></form></details></td></tr>
+{% else %}<tr><td colspan="7" class="help">No administrator accounts loaded.</td></tr>{% endfor %}
+</table></div>
+<h3>Create Administrator</h3>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('admins') }}
+<div class="grid2">{{ inp('Username','new_username','', req=true, ml=50) }}{{ inp('Full name','full_name','', req=true) }}
+{{ inp('Email','email','', 'email', req=true) }}{{ inp('Initial password','new_admin_password','', 'password', req=true, hint='Must meet the password policy.') }}
+{{ sel('Role','role', role_opts, 'service_admin') }}{{ sel('Assigned service','assigned_service', [('','All services')] + svc_opts) }}</div>
+{% for pk, pl in perm_list[:4] %}<label class="chk"><input type="checkbox" name="perm_{{ pk }}" value="1" checked> {{ pl|safe }}</label>{% endfor %}
+<button class="btn btn-primary" name="action" value="create_admin">Create Administrator</button></form>
+</div></section>
+{% endif %}
+
+<!-- 5. SECURITY -->
+<section class="panel" id="tab-security">
+<div class="card"><h2>5. Security Management</h2>
+<p class="subtitle">Change your password.</p>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('security') }}
+<div class="form-group"><label>Current Password</label><input type="password" name="current_password" autocomplete="current-password" required></div>
+<div class="form-group"><label>New Password</label><input type="password" name="new_password" autocomplete="new-password" minlength="{{ c.get('pw_min_length', 8) }}" required>
+<p class="help">Minimum {{ c.get('pw_min_length', 8) }} characters{% if c.get('pw_require_upper', true) %}, an uppercase letter{% endif %}{% if c.get('pw_require_number', true) %}, a number{% endif %}{% if c.get('pw_require_symbol', false) %}, a symbol{% endif %}.</p></div>
+<button class="btn btn-danger" name="action" value="password">Update Password</button></form></div>
+
+{% if su %}
+<div class="card"><h3>Password &amp; Session Policy</h3>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('security') }}
+<div class="grid2">
+{{ inp('Minimum length','pw_min_length', c.get('pw_min_length', 8), 'number') }}
+{{ inp('Password expiry (days, 0 = never)','pw_expiry_days', c.get('pw_expiry_days', 0), 'number') }}
+{{ inp('Lock after failed logins','max_failed_logins', c.get('max_failed_logins', 5), 'number') }}
+{{ inp('Lock duration (minutes)','lockout_minutes', c.get('lockout_minutes', 15), 'number') }}
+{{ inp('Session timeout (minutes)','session_timeout', c.get('session_timeout', 30), 'number') }}</div>
+{{ chk('pw_require_upper','Require an uppercase letter', c.get('pw_require_upper', true)) }}
+{{ chk('pw_require_number','Require a number', c.get('pw_require_number', true)) }}
+{{ chk('pw_require_symbol','Require a symbol', c.get('pw_require_symbol', false)) }}
+<button class="btn btn-primary" name="action" value="security_policy">Save Policy</button></form></div>
+
+<div class="card"><h3>Administrator Sessions</h3>
+<div class="tbl-wrap"><table><tr><th>User</th><th>IP</th><th>Started</th><th>Last seen</th><th></th></tr>
+{% for s in (admin_sessions if admin_sessions is defined and admin_sessions else []) %}
+<tr><td>{{ s.username }}</td><td>{{ s.ip }}</td><td>{{ s.started }}</td><td>{{ s.last_seen }}</td>
+<td><form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('security') }}<input type="hidden" name="session_id" value="{{ s.id }}"><button class="btn btn-danger" style="margin:0;padding:6px 10px" name="action" value="revoke_session">Sign out</button></form></td></tr>
+{% else %}<tr><td colspan="5" class="help">No active sessions recorded.</td></tr>{% endfor %}</table></div>
+<h3 style="margin-top:20px">Recent Login Attempts</h3>
+<div class="tbl-wrap"><table><tr><th>Time</th><th>Username</th><th>IP</th><th>Result</th></tr>
+{% for l in (login_attempts if login_attempts is defined and login_attempts else []) %}
+<tr><td>{{ l.time }}</td><td>{{ l.username }}</td><td>{{ l.ip }}</td><td>{{ pill(l.success, 'Success', 'Failed') }}</td></tr>
+{% else %}<tr><td colspan="4" class="help">No login attempts recorded.</td></tr>{% endfor %}</table></div></div>
+{% endif %}
+</section>
+
+{% if su %}
+<!-- 6. NOTIFICATIONS -->
+<section class="panel" id="tab-notifications"><div class="card">
+<h2>6. Notification &amp; Communication</h2>
+<p class="subtitle">Secrets are never shown again after saving. Leave a secret blank to keep the stored one.</p>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('notifications') }}
+<h3>Channels</h3>
+{{ chk('channel_email','Enable email notifications', c.get('channel_email', true)) }}
+{{ chk('channel_telegram','Enable Telegram notifications', c.get('channel_telegram', false)) }}
+<hr><h3>Gmail SMTP</h3>
+<div class="grid2">{{ inp('Gmail address','smtp_user', c.get('smtp_user',''), 'email') }}
+{{ inp('App Password','smtp_password','', 'password', hint='16-letter Google App Password. ' ~ ('A password is saved.' if c.get('smtp_password_set') else 'None saved yet.')) }}</div>
+<hr><h3>Telegram Bot</h3>
+<div class="grid2">{{ inp('Bot token','bot_token','', 'password', hint=('A token is saved.' if c.get('bot_token_set') else 'None saved yet.')) }}
+{{ inp('Default chat ID','telegram_chat_id', c.get('telegram_chat_id','')) }}</div>
+<hr><h3>Recipients</h3>
+<div class="form-group"><label>Notification recipients</label><textarea name="recipients" placeholder="one email per line">{{ c.get('recipients','') }}</textarea></div>
+<button class="btn btn-primary" name="action" value="save_notifications">Save Notification Settings</button>
+<button class="btn btn-muted" name="action" value="test_email" formnovalidate>Test Email</button>
+<button class="btn btn-muted" name="action" value="test_telegram" formnovalidate>Test Telegram</button>
+</form></div></section>
+
+<!-- 7. FEEDBACK SETTINGS -->
+<section class="panel" id="tab-feedback"><div class="card">
+<h2>7. Feedback Management Settings</h2>
+<p class="subtitle">One item per line in the form <b>key|Label</b>. Removing an item does not change existing records.</p>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('feedback') }}
+<div class="grid2">
+<div class="form-group"><label>Categories</label><textarea name="categories">{{ c.get('categories','complaint|Complaint\nsuggestion|Suggestion\npraise|Praise') }}</textarea></div>
+<div class="form-group"><label>Statuses</label><textarea name="statuses">{{ c.get('statuses','urgent|Urgent\nunresolved|Unresolved\nunder_investigation|Under Investigation\nresolved|Resolved') }}</textarea></div></div>
+<div class="form-group"><label>Rating options (value|emoji|label)</label><textarea name="ratings">{{ c.get('ratings','1|😡|Very Dissatisfied\n2|🙁|Not Satisfied\n3|😐|Neutral\n4|😊|Satisfied\n5|😍|Very Satisfied') }}</textarea></div>
+<hr><h3>Resolution</h3>
+{{ chk('require_resolution_note','Require a resolution note before marking Resolved', c.get('require_resolution_note', true)) }}
+<div class="grid2">{{ inp('Minimum note length','min_note_length', c.get('min_note_length', 3), 'number') }}
+{{ inp('Auto-close resolved after (days, 0 = off)','auto_close_days', c.get('auto_close_days', 0), 'number') }}</div>
+<hr><h3>Retention</h3>
+{{ chk('retention_enabled','Enable retention rule', c.get('retention_enabled', false)) }}
+<div class="grid2">{{ inp('Keep feedback for (days)','retention_days', c.get('retention_days', 365), 'number') }}
+{{ sel('After that period','retention_action', [('archive','Archive'),('delete','Delete permanently')], c.get('retention_action','archive')) }}</div>
+<button class="btn btn-primary" name="action" value="save_feedback_settings">Save Feedback Settings</button></form></div></section>
+
+<!-- 8. DATABASE & BACKUP -->
+<section class="panel" id="tab-database"><div class="card">
+<h2>8. Database &amp; Backup</h2>
+{% set db = db_info if db_info is defined and db_info else {} %}
+<div class="info-grid" style="margin-bottom:22px">
+<div class="info-box"><span>Connection</span><b>{{ pill(db.get('connected'), 'Connected', 'Unavailable') }}</b></div>
+<div class="info-box"><span>Last successful backup</span><b>{{ db.get('last_backup','Never') }}</b></div>
+<div class="info-box"><span>Database errors (24h)</span><b>{{ db.get('error_count', 0) }}</b></div></div>
+<form method="POST" action="{{ url_for('admin_settings') }}" style="margin-bottom:12px">{{ tf('database') }}
+<button class="btn btn-primary" name="action" value="create_backup" onclick="return confirm('Create a database backup now?');">Create Backup</button></form>
+<h3>Export Data</h3>
+<form method="POST" action="{{ url_for('admin_settings') }}">{{ tf('database') }}
+<div class="grid2">{{ sel('Scope','export_scope', [('feedback','Feedback records'),('settings','Settings only'),('all','Everything')]) }}
+{{ sel('Format','export_data_format', [('json','JSON'),('csv','CSV'),('sql','SQL dump')]) }}</div>
+<button class="btn btn-success" name="action" value="export_data">Export</button></form>
+<hr><h3>Restore Data</h3>
+<form method="POST" action="{{ url_for('admin_settings') }}" enctype="multipart/form-data">{{ tf('database') }}
+<div class="form-group"><label>Backup file</label><input type="file" name="restore_file" required></div>
+{{ inp('Type RESTORE to confirm','restore_confirm','', req=true, ml=10, hint='Restoring overwrites current data. A safety backup is taken first.') }}
+<button class="btn btn-danger" name="action" value="restore_data" onclick="return confirm('Restore will overwrite current data. Continue?');">Restore</button></form>
+<hr><h3>Recent Database Errors</h3>
+<div class="tbl-wrap"><table><tr><th>Time</th><th>Message</th></tr>
+{% for e in (db.get('errors') or []) %}<tr><td>{{ e.time }}</td><td>{{ e.message }}</td></tr>
+{% else %}<tr><td colspan="2" class="help">No errors recorded.</td></tr>{% endfor %}</table></div>
+</div></section>
+
+<!-- 9. ACTIVITY LOGS -->
+<section class="panel" id="tab-logs"><div class="card">
+<h2>9. System Activity &amp; Logs</h2>
+<p class="subtitle">Administrator activity, service and language changes, account changes and logins.</p>
+<form method="GET" action="{{ url_for('admin_settings') }}"><input type="hidden" name="tab" value="logs">
+<div class="grid2">{{ inp('Search','log_q', request.args.get('log_q','')) }}
+{{ sel('Type','log_type', [('','All activity'),('login','Logins'),('service','Service changes'),('language','Language changes'),('account','Account changes'),('settings','Settings'),('backup','Backup &amp; restore')], request.args.get('log_type','')) }}
+{{ inp('From','log_from', request.args.get('log_from',''), 'date') }}{{ inp('To','log_to', request.args.get('log_to',''), 'date') }}</div>
+<button class="btn btn-primary" type="submit">Filter Logs</button></form>
+<div class="tbl-wrap" style="margin-top:18px"><table><tr><th>Time</th><th>Admin</th><th>Type</th><th>Action</th><th>Details</th></tr>
+{% for l in (activity_logs if activity_logs is defined and activity_logs else []) %}
+<tr><td>{{ l.time }}</td><td>{{ l.admin }}</td><td>{{ l.type }}</td><td>{{ l.action }}</td><td>{{ l.details }}</td></tr>
+{% else %}<tr><td colspan="5" class="help">No activity found.</td></tr>{% endfor %}</table></div>
+<a class="back-link" href="{{ url_for('admin_audit_logs') }}">Open full audit log →</a>
+</div></section>
+
+<!-- 10. SYSTEM INFO -->
+<section class="panel" id="tab-system"><div class="card">
+<h2>10. System Information</h2>
+{% set si = sys_info if sys_info is defined and sys_info else {} %}
+<div class="info-grid">
+<div class="info-box"><span>Application version</span><b>{{ si.get('version','—') }}</b></div>
+<div class="info-box"><span>Database type</span><b>{{ si.get('db_type','—') }}</b></div>
+<div class="info-box"><span>Database health</span><b>{{ pill(si.get('db_ok'), 'Healthy', 'Problem') }}</b></div>
+<div class="info-box"><span>Environment</span><b>{{ si.get('environment','—') }}</b></div>
+<div class="info-box"><span>Application status</span><b>{{ pill(si.get('app_ok', true), 'Running', 'Degraded') }}</b></div>
+<div class="info-box"><span>Last system update</span><b>{{ si.get('last_update','—') }}</b></div></div>
+</div></section>
+{% endif %}
+</main>
+</div>
+
+<script>
+(function () {
+    const tabs = [...document.querySelectorAll('#nav button')].map(b => b.dataset.tab);
+    function show(name) {
+        if (!tabs.includes(name)) name = tabs[0];
+        document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+        document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+        history.replaceState(null, '', '#' + name);
+    }
+    document.getElementById('nav').addEventListener('click', e => { if (e.target.dataset.tab) show(e.target.dataset.tab); });
+    const q = new URLSearchParams(location.search).get('tab');
+    show(q || location.hash.slice(1) || '{{ active_tab | default("general") }}');
+})();
+</script>
 </body>
 </html>
-<div class="form-group">
-    <label>Select Service</label>
-    <select name="service" required>
-        <option value="" disabled selected>-- Select a Service --</option>
-        {% for service in services %}
-            <option value="{{ service.service_name }}">{{ service.service_name }}</option>
-        {% endfor %}
-    </select>
-</div>

@@ -79,16 +79,26 @@
         .filter-group select, .filter-group input { background: #030712; border: 1px solid #334155; color: #ffffff; font-size: 12px; border-radius: 10px; padding: 8px 12px; outline: none; transition: 0.2s; width: 100%; }
         .filter-group select:focus, .filter-group input:focus { border-color: #f59e0b; }
 
-        /* ---- Calendar toggle + Ethiopian date pickers ---- */
+        /* ---- Calendar toggle + Ethiopian date fields ---- */
         .date-group { min-width: 270px; }
         .cal-toggle { display: inline-flex; background: #030712; border: 1px solid #334155; border-radius: 10px; overflow: hidden; }
         .cal-btn { background: transparent; border: none; color: #9ca3af; font-size: 12px; font-weight: 700; padding: 9px 14px; cursor: pointer; transition: 0.2s; }
         .cal-btn.active { background: #f59e0b; color: #030712; }
         .ec-row { display: flex; gap: 6px; }
-        .ec-row select { padding: 8px 6px; }
-        .ec-row select:nth-child(1) { flex: 0 0 62px; }
-        .ec-row select:nth-child(2) { flex: 1 1 auto; }
-        .ec-row select:nth-child(3) { flex: 0 0 82px; }
+        .ec-row select { padding: 8px 6px; flex: 1 1 auto; min-width: 0; }
+        .ec-row input {
+            background: #030712;
+            border: 1px solid #334155;
+            color: #ffffff;
+            border-radius: 10px;
+            padding: 8px 6px;
+            font-size: 12px;
+            outline: none;
+            min-width: 0;
+        }
+        .ec-row input:nth-child(1) { flex: 0 0 62px; width: 62px; }
+        .ec-row input:nth-child(3) { flex: 0 0 82px; width: 82px; }
+        .ec-row input:focus { border-color: #f59e0b; }
         #filterForm[data-cal="ec"] .gc-only { display: none; }
         #filterForm[data-cal="gc"] .ec-only { display: none; }
 
@@ -112,7 +122,6 @@
 
         .badge-service { background: rgba(56, 189, 248, 0.1); color: #38bdf8; padding: 6px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; border: 1px solid rgba(56, 189, 248, 0.2); display: inline-block; margin-bottom: 4px; text-transform: capitalize; }
         .badge-subservice { background: rgba(16, 185, 129, 0.1); color: #34d399; padding: 4px 10px; border-radius: 6px; font-weight: 500; font-size: 12px; border: 1px solid rgba(16, 185, 129, 0.2); display: inline-block; text-transform: capitalize; }
-        /* In single-service view the sub-service is the main label, so make it a little larger */
         .badge-subservice.solo { font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; }
         .badge-rating { background: rgba(245, 158, 11, 0.15); color: #fbbf24; padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 15px; border: 1px solid rgba(245, 158, 11, 0.3); display: inline-flex; align-items: center; gap: 8px; }
         .comment-text { color: #d1d5db; max-width: 400px; word-break: break-word; }
@@ -130,21 +139,43 @@
         .export-btn, .print-btn { background: #1a2234; border: 1px solid rgba(255,255,255,0.1); color: #f3f4f6; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.3s ease; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
         .export-btn:hover, .print-btn:hover { background: #222d44; border-color: rgba(56,189,248,0.4); }
 
+        /* ---- Comment tags ---- */
+        .tag-box { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .tag-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; background: rgba(99,102,241,.16); border: 1px solid rgba(99,102,241,.4); color: #c7d2fe; }
+        .tag-chip[data-tag="urgent"] { background: rgba(239,68,68,.18); border-color: rgba(239,68,68,.5); color: #fca5a5; }
+        .tag-chip[data-tag="resolved"], .tag-chip[data-tag="praise"] { background: rgba(16,185,129,.16); border-color: rgba(16,185,129,.45); color: #6ee7b7; }
+        .tag-add, .tag-filter { min-height: 34px; padding: 7px 12px; border-radius: 9px; background: #030712; color: #e5e7eb; border: 1px solid #475569; font-size: 12px; cursor: pointer; }
+        .tag-add:focus, .tag-filter:focus { outline: none; border-color: #f59e0b; box-shadow: 0 0 0 2px rgba(245,158,11,.12); }
+        .tag-x { background: transparent; border: none; color: inherit; cursor: pointer; font-size: 15px; padding: 0 2px; }
+
+        /* ---- Feedback classification and resolution controls ---- */
+        .management-cell { min-width: 230px; }
+        .management-controls { display: flex; flex-direction: column; gap: 10px; }
+        .management-controls label { display: block; font-size: 10px; color: #9ca3af; font-weight: 700; text-transform: uppercase; margin-bottom: 4px; }
+        .management-controls select, .management-controls textarea { width: 100%; background: #030712; color: #f3f4f6; border: 1px solid #334155; border-radius: 8px; padding: 9px 10px; font-size: 12px; }
+        .management-controls select:focus, .management-controls textarea:focus { outline: none; border-color: #f59e0b; }
+        .management-controls textarea { min-height: 55px; resize: vertical; }
+        .management-actions { display: flex; gap: 7px; }
+        .management-save, .management-history { border: none; border-radius: 7px; padding: 8px 10px; font-size: 11px; font-weight: 700; cursor: pointer; }
+        .management-save { background: #f59e0b; color: #111827; }
+        .management-history { background: #1e293b; color: #e5e7eb; }
+        .management-message { font-size: 11px; color: #9ca3af; }
+        .management-message.error { color: #f87171; }
+        .management-message.success { color: #34d399; }
+
+        /* ---- Share modal ---- */
         .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); backdrop-filter: blur(5px); z-index: 2000; justify-content: center; align-items: center; }
         .modal-overlay.active { display: flex; }
         .modal-card { background: #111827; border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; padding: 30px; width: 450px; max-width: 90%; box-shadow: 0 20px 40px rgba(0,0,0,0.6); text-align: center; }
         .modal-card h3 { font-size: 22px; color: #fff; margin-bottom: 10px; }
         .modal-card p { color: #9ca3af; font-size: 14px; margin-bottom: 25px; }
-        .share-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
-        .share-btn { background: #1a2234; border: 1px solid rgba(255,255,255,0.08); padding: 15px 10px; border-radius: 12px; color: white; cursor: pointer; text-decoration: none; font-size: 13px; font-weight: 600; transition: 0.2s; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-        .share-btn:hover { background: #222d44; border-color: #38bdf8; transform: translateY(-2px); }
-        .share-btn.whatsapp { color: #25d366; }
-        .share-btn.telegram { color: #229ed9; }
-        .share-btn.email { color: #f87171; }
         .modal-close { background: #1f2937; border: none; color: #9ca3af; padding: 10px 20px; border-radius: 10px; cursor: pointer; font-weight: 600; width: 100%; margin-top: 10px; transition: 0.2s; }
         .modal-close:hover { background: #374151; color: white; }
 
-        .share-card { width: 540px; text-align: left; max-height: 92vh; overflow-y: auto; }
+        .share-card { width: 540px; text-align: left; max-height: 92vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #334155 #111827; }
+        .share-card::-webkit-scrollbar { width: 8px; }
+        .share-card::-webkit-scrollbar-thumb { background: #334155; border-radius: 8px; }
+        .share-card::-webkit-scrollbar-track { background: #111827; }
         .share-card h3, .share-card > p { text-align: center; }
         .share-row { margin-bottom: 16px; }
         .share-row label { display: block; font-size: 13px; font-weight: 700; color: #e5e7eb; margin-bottom: 6px; }
@@ -161,8 +192,6 @@
         .chan-pill { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 20px; font-size: 11px; font-weight: 700; }
         .chan-pill.ready { background: rgba(16,185,129,0.15); color: #34d399; }
         .chan-pill.setup { background: rgba(255,255,255,0.08); color: #9ca3af; }
-        .share-help { background: #030712; border: 1px dashed #92400e; color: #fcd34d; border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.6; white-space: pre-wrap; margin-bottom: 8px; font-family: Consolas, monospace; }
-        .share-help[hidden] { display: none; }
         .setup-toggle { width: 100%; background: transparent; border: 1px dashed #334155; color: #9ca3af; border-radius: 10px; padding: 9px; font-size: 12px; font-weight: 600; cursor: pointer; margin-bottom: 10px; }
         .setup-toggle:hover { border-color: #38bdf8; color: #e5e7eb; }
         .setup-panel { background: #0b1220; border: 1px solid #1f2937; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
@@ -177,77 +206,31 @@
         .setup-note { font-size: 11px; color: #6b7280; margin-top: 8px; }
         .share-status { font-size: 13px; line-height: 1.5; margin: 0 0 14px; text-align: center; border-radius: 10px; }
         .share-status:not(:empty) { padding: 10px 12px; background: #0b1220; border: 1px solid #1f2937; }
-        .share-card { scrollbar-width: thin; scrollbar-color: #334155 #111827; }
-        .share-card::-webkit-scrollbar { width: 8px; }
-        .share-card::-webkit-scrollbar-thumb { background: #334155; border-radius: 8px; }
-        .share-card::-webkit-scrollbar-track { background: #111827; }
         .share-status.ok { color: #34d399; }
         .share-status.err { color: #f87171; }
         .share-status.info { color: #9ca3af; }
 
         @media print {
-            body, html {
-                background-color: #ffffff !important;
-                color: #000000 !important;
-            }
+            body, html { background-color: #ffffff !important; color: #000000 !important; }
             header, nav, .search-form, .filter-container, .dashboard-grid, .ai-insights-container, .print-btn, .export-btn, .dashboard-header {
                 display: none !important;
             }
-            .container {
-                max-width: 100% !important;
-                margin: 0 !important;
-                padding: 0 !important;
-            }
-            .table-section {
-                background: transparent !important;
-                border: none !important;
-                box-shadow: none !important;
-                padding: 0 !important;
-                margin: 0 !important;
-            }
-            .service-banner {
-                background: #f3f4f6 !important;
-                border: 1px solid #d1d5db !important;
-                border-left: 5px solid #000000 !important;
-            }
-            .service-banner-label, .service-banner-name, .service-banner-count {
-                color: #000000 !important;
-                background: transparent !important;
-                border: none !important;
-            }
-            table {
-                width: 100% !important;
-                border-collapse: collapse !important;
-            }
-            th, td {
-                border: 1px solid #d1d5db !important;
-                color: #000000 !important;
-                padding: 10px !important;
-            }
-            th {
-                background-color: #f3f4f6 !important;
-                color: #000000 !important;
-            }
+            .container { max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
+            .table-section { background: transparent !important; border: none !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; }
+            .service-banner { background: #f3f4f6 !important; border: 1px solid #d1d5db !important; border-left: 5px solid #000000 !important; }
+            .service-banner-label, .service-banner-name, .service-banner-count { color: #000000 !important; background: transparent !important; border: none !important; }
+            table { width: 100% !important; border-collapse: collapse !important; }
+            th, td { border: 1px solid #d1d5db !important; color: #000000 !important; padding: 10px !important; }
+            th { background-color: #f3f4f6 !important; color: #000000 !important; }
             .date-eth, .date-greg, .date-time, .badge-subservice, .badge-service, .badge-rating, .comment-text {
-                color: #000000 !important;
-                background: transparent !important;
-                border: none !important;
+                color: #000000 !important; background: transparent !important; border: none !important;
             }
             .date-tag { background: #e5e7eb !important; color: #000000 !important; }
-            audio, .text-muted {
-                display: none !important;
-            }
+            audio, .text-muted { display: none !important; }
+            .tag-add, .tag-x, .tag-filter, .management-actions, .management-message { display: none !important; }
+            .tag-chip { color: #000 !important; background: none !important; border: 1px solid #999 !important; }
+            .management-controls select, .management-controls textarea { background: none !important; color: #000 !important; border: none !important; }
         }
-    </style>
-<style>
-        .tag-box { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-        .tag-chip { background: rgba(99,102,241,.18); border: 1px solid rgba(99,102,241,.45); color: #c7d2fe; border-radius: 20px; padding: 2px 4px 2px 10px; font-size: 12px; font-weight: 600; }
-        .tag-chip[data-tag="urgent"] { background: rgba(239,68,68,.18); border-color: rgba(239,68,68,.5); color: #fca5a5; }
-        .tag-chip[data-tag="resolved"], .tag-chip[data-tag="praise"] { background: rgba(16,185,129,.16); border-color: rgba(16,185,129,.45); color: #6ee7b7; }
-        .tag-x { background: none; border: 0; color: inherit; cursor: pointer; font-size: 14px; padding: 0 6px; }
-        .tag-add, .tag-filter { background: #030712; color: #e5e7eb; border: 1px dashed #475569; border-radius: 20px; font-size: 12px; padding: 3px 8px; }
-        .tag-filter { border-style: solid; border-radius: 10px; padding: 8px 12px; }
-        @media print { .tag-add, .tag-x, .tag-filter { display: none !important; } .tag-chip { color: #000 !important; background: none !important; border: 1px solid #999 !important; } }
     </style>
 </head>
 <body>
@@ -394,6 +377,27 @@
                     </select>
                 </div>
 
+                <div class="filter-group">
+                    <label for="category_filter">CATEGORY</label>
+                    <select name="category" id="category_filter">
+                        <option value="">All Categories</option>
+                        <option value="complaint" {% if request.args.get('category') == 'complaint' %}selected{% endif %}>Complaint</option>
+                        <option value="suggestion" {% if request.args.get('category') == 'suggestion' %}selected{% endif %}>Suggestion</option>
+                        <option value="praise" {% if request.args.get('category') == 'praise' %}selected{% endif %}>Praise</option>
+                    </select>
+                </div>
+
+                <div class="filter-group">
+                    <label for="status_filter">STATUS</label>
+                    <select name="status" id="status_filter">
+                        <option value="">All Statuses</option>
+                        <option value="urgent" {% if request.args.get('status') == 'urgent' %}selected{% endif %}>Urgent</option>
+                        <option value="unresolved" {% if request.args.get('status') == 'unresolved' %}selected{% endif %}>Unresolved</option>
+                        <option value="under_investigation" {% if request.args.get('status') == 'under_investigation' %}selected{% endif %}>Under Investigation</option>
+                        <option value="resolved" {% if request.args.get('status') == 'resolved' %}selected{% endif %}>Resolved</option>
+                    </select>
+                </div>
+
                 <div class="filter-group" style="flex: 0 0 auto; min-width: 0;">
                     <label>CALENDAR</label>
                     <input type="hidden" name="cal" id="cal_mode" value="{{ 'gc' if request.args.get('cal') == 'gc' else 'ec' }}">
@@ -405,13 +409,13 @@
 
                 <div class="filter-group date-group">
                     <label>DATE FROM</label>
-                    {# The server always receives the Gregorian date in date_from; the pickers below convert for you #}
+                    {# The server always receives the Gregorian date in date_from; the fields below convert for you #}
                     <input type="hidden" name="date_from" id="date_from" value="{{ request.args.get('date_from', '') }}">
                     <input type="date" id="from_gc" class="gc-only">
                     <div class="ec-only ec-row">
-                        <select id="from_ed" aria-label="Day"></select>
+                        <input type="text" id="from_ed" aria-label="Day" placeholder="Day" inputmode="numeric" maxlength="2">
                         <select id="from_em" aria-label="Month"></select>
-                        <select id="from_ey" aria-label="Year"></select>
+                        <input type="text" id="from_ey" aria-label="Year" placeholder="Year" inputmode="numeric" maxlength="4">
                     </div>
                 </div>
 
@@ -420,9 +424,9 @@
                     <input type="hidden" name="date_to" id="date_to" value="{{ request.args.get('date_to', '') }}">
                     <input type="date" id="to_gc" class="gc-only">
                     <div class="ec-only ec-row">
-                        <select id="to_ed" aria-label="Day"></select>
+                        <input type="text" id="to_ed" aria-label="Day" placeholder="Day" inputmode="numeric" maxlength="2">
                         <select id="to_em" aria-label="Month"></select>
-                        <select id="to_ey" aria-label="Year"></select>
+                        <input type="text" id="to_ey" aria-label="Year" placeholder="Year" inputmode="numeric" maxlength="4">
                     </div>
                 </div>
 
@@ -468,6 +472,7 @@
                         {% for o in ['urgent','complaint','praise','suggestion','follow-up','resolved'] %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
                     </select>
                 </div>
+
                 <table>
                     <thead>
                         <tr>
@@ -478,7 +483,8 @@
                                 <th>Service & Sub-Service</th>
                             {% endif %}
                             <th>Rating (Emoji & Value)</th>
-                            <th>Comment</th>
+                            <th>Comment & Tags</th>
+                            <th>Category & Status</th>
                             <th>Audio Feedback</th>
                             <th>Submission Date & Time<br><span style="text-transform:none; font-weight:500; color:#6b7280;">Ethiopian (EC) / European (GC)</span></th>
                         </tr>
@@ -495,12 +501,10 @@
                                     {% set sub_key = raw_sub | string | lower | trim %}
 
                                     {% if selected_service_name %}
-                                        {# Single service view: only the sub-service name #}
                                         <div>
                                             <span class="badge-subservice solo">{{ sub_service_map.get(selected_service_key, {}).get(sub_key, raw_sub) if sub_service_map is defined else raw_sub }}</span>
                                         </div>
                                     {% else %}
-                                        {# All services view: service name + sub-service #}
                                         <div>
                                             <span class="badge-service">{{ service_map.get(s_key, raw_service) if service_map is defined and s_key in service_map else raw_service }}</span>
                                         </div>
@@ -528,6 +532,45 @@
                                         <select class="tag-add" aria-label="Add tag"><option value="">+ Tag</option>{% for o in ['urgent','complaint','praise','suggestion','follow-up','resolved'] %}<option value="{{ o }}">{{ o }}</option>{% endfor %}<option value="__new">Other...</option></select>
                                     </div>
                                 </td>
+                                <td class="management-cell">
+                                    <div class="management-controls"
+                                         data-id="{{ fb.id }}"
+                                         data-category="{{ fb.category or '' }}"
+                                         data-status="{{ fb.status or 'unresolved' }}">
+
+                                        <div>
+                                            <label>Category</label>
+                                            <select class="feedback-category">
+                                                <option value="">Select Category</option>
+                                                <option value="complaint" {% if fb.category == 'complaint' %}selected{% endif %}>Complaint</option>
+                                                <option value="suggestion" {% if fb.category == 'suggestion' %}selected{% endif %}>Suggestion</option>
+                                                <option value="praise" {% if fb.category == 'praise' %}selected{% endif %}>Praise</option>
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <label>Status</label>
+                                            <select class="feedback-status">
+                                                <option value="urgent" {% if fb.status == 'urgent' %}selected{% endif %}>Urgent</option>
+                                                <option value="unresolved" {% if not fb.status or fb.status == 'unresolved' %}selected{% endif %}>Unresolved</option>
+                                                <option value="under_investigation" {% if fb.status == 'under_investigation' %}selected{% endif %}>Under Investigation</option>
+                                                <option value="resolved" {% if fb.status == 'resolved' %}selected{% endif %}>Resolved</option>
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <label>Resolution Note</label>
+                                            <textarea class="feedback-note" placeholder="Enter resolution details...">{{ fb.resolution_note or '' }}</textarea>
+                                        </div>
+
+                                        <div class="management-actions">
+                                            <button type="button" class="management-save">Save</button>
+                                            <button type="button" class="management-history">History</button>
+                                        </div>
+
+                                        <div class="management-message"></div>
+                                    </div>
+                                </td>
                                 <td>
                                     {# Voice clips are stored in the database and streamed by /admin/audio/<id> #}
                                     {% if fb.audio_data %}
@@ -546,7 +589,7 @@
                             {% endfor %}
                         {% else %}
                             <tr>
-                                <td colspan="6" class="no-data">No feedback records found matching your query or folder criteria.</td>
+                                <td colspan="7" class="no-data">No feedback records found matching your query or folder criteria.</td>
                             </tr>
                         {% endif %}
                     </tbody>
@@ -618,9 +661,7 @@
                 labels: chartDataKeys,
                 datasets: [{
                     data: chartDataValues,
-                    backgroundColor: [
-                        '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'
-                    ],
+                    backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'],
                     borderWidth: 2,
                     borderColor: '#111827'
                 }]
@@ -690,7 +731,7 @@
 
                 lastExport = { blob: blob, filename: filename, format: format, search: url.search };
 
-                // Save the file on this computer (same as before)
+                // Save the file on this computer
                 const objectUrl = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = objectUrl;
@@ -767,7 +808,6 @@
                 setShareStatus('Type the person\'s @username (for example @etsein).', 'err');
             }
         });
-
 
         // ---- Set up automatic sending (saved + tested by the server) ----
         document.getElementById('setupToggle').addEventListener('click', function () {
@@ -855,21 +895,29 @@
     <script>
     // ===== Ethiopian / European calendar date filter =====
     // The server only understands Gregorian dates (hidden date_from / date_to).
-    // In Ethiopian mode the day / month / year dropdowns are converted to
+    // In Ethiopian mode the day / month / year fields are converted to
     // Gregorian when the form is submitted.
     (function () {
         const form = document.getElementById('filterForm');
         if (!form) return;
 
-        const EC_MONTHS = ['መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ', 'ጥር', 'የካቲት', 'መጋቢት', 'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'];
-        const pad = (n) => String(n).padStart(2, '0');
+        const EC_MONTHS = [
+            'መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ',
+            'ጥር', 'የካቲት', 'መጋቢት', 'ሚያዝያ',
+            'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'
+        ];
+
+        const pad = n => String(n).padStart(2, '0');
 
         function gcToJdn(y, m, d) {
             const a = Math.floor((14 - m) / 12);
             const yy = y + 4800 - a;
             const mm = m + 12 * a - 3;
-            return d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4) - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;
+            return d + Math.floor((153 * mm + 2) / 5)
+                + 365 * yy + Math.floor(yy / 4)
+                - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;
         }
+
         function jdnToGc(jdn) {
             const a = jdn + 32044;
             const b = Math.floor((4 * a + 3) / 146097);
@@ -883,6 +931,7 @@
                 year: 100 * b + d - 4800 + Math.floor(m / 10)
             };
         }
+
         function jdnToEc(jdn) {
             const E = jdn - 1723856;
             const r = E % 1461;
@@ -893,16 +942,15 @@
                 day: (n % 30) + 1
             };
         }
+
         function ecToJdn(y, m, d) {
             return 1724221 + 365 * (y - 1) + Math.floor(y / 4) + 30 * m + d - 31;
         }
+
         function ecMonthLength(y, m) {
             if (m < 13) return 30;
             return (y % 4 === 3) ? 6 : 5;
         }
-
-        const today = new Date();
-        const currentEcYear = jdnToEc(gcToJdn(today.getFullYear(), today.getMonth() + 1, today.getDate())).year;
 
         function makeFields(prefix) {
             return {
@@ -913,57 +961,57 @@
                 y: document.getElementById(prefix + '_ey')
             };
         }
+
         const fields = [makeFields('from'), makeFields('to')];
 
-        function fillOptions(select, items, placeholder) {
-            const keep = select.value;
-            select.innerHTML = '<option value="">' + placeholder + '</option>' +
-                items.map(i => '<option value="' + i.value + '">' + i.label + '</option>').join('');
-            if (keep && items.some(i => String(i.value) === keep)) select.value = keep;
-        }
-        function fillDays(f) {
-            const y = parseInt(f.y.value, 10);
-            const m = parseInt(f.m.value, 10);
-            const max = m ? ecMonthLength(y || 2019, m) : 30;
-            const items = [];
-            for (let i = 1; i <= max; i++) items.push({ value: i, label: i });
-            fillOptions(f.d, items, 'Day');
-        }
-        function initEcSelects(f) {
-            const years = [];
-            for (let y = currentEcYear + 1; y >= currentEcYear - 10; y--) years.push({ value: y, label: y });
-            fillOptions(f.y, years, 'Year');
-            fillOptions(f.m, EC_MONTHS.map((n, i) => ({ value: i + 1, label: n })), 'Month');
-            fillDays(f);
-            f.y.addEventListener('change', () => fillDays(f));
-            f.m.addEventListener('change', () => fillDays(f));
+        function fillMonths(f) {
+            f.m.innerHTML =
+                '<option value="">Month</option>' +
+                EC_MONTHS.map((name, i) => `<option value="${i + 1}">${name}</option>`).join('');
         }
 
-        // Gregorian ISO (yyyy-mm-dd) -> both pickers
+        function initEcFields(f) {
+            fillMonths(f);
+            f.d.addEventListener('input', function () {
+                this.value = this.value.replace(/\D/g, '').slice(0, 2);
+            });
+            f.y.addEventListener('input', function () {
+                this.value = this.value.replace(/\D/g, '').slice(0, 4);
+            });
+        }
+
+        // Gregorian ISO (yyyy-mm-dd) -> both inputs
         function setFromIso(f, iso) {
             const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
             if (!match) {
                 f.gc.value = '';
-                f.y.value = ''; f.m.value = ''; fillDays(f); f.d.value = '';
+                f.y.value = '';
+                f.m.value = '';
+                f.d.value = '';
                 return;
             }
-            const gy = +match[1], gm = +match[2], gd = +match[3];
             f.gc.value = iso;
-            const ec = jdnToEc(gcToJdn(gy, gm, gd));
-            if (![...f.y.options].some(o => o.value === String(ec.year))) {
-                f.y.insertAdjacentHTML('beforeend', '<option value="' + ec.year + '">' + ec.year + '</option>');
-            }
-            f.y.value = ec.year;
-            f.m.value = ec.month;
-            fillDays(f);
-            f.d.value = ec.day;
+            const ec = jdnToEc(gcToJdn(Number(match[1]), Number(match[2]), Number(match[3])));
+            f.y.value = String(ec.year);
+            f.m.value = String(ec.month);
+            f.d.value = String(ec.day);
         }
 
-        // current picker (in the active mode) -> Gregorian ISO
+        // current inputs (in the active mode) -> Gregorian ISO
         function readIso(f, mode) {
             if (mode === 'gc') return f.gc.value || '';
-            const y = parseInt(f.y.value, 10), m = parseInt(f.m.value, 10), d = parseInt(f.d.value, 10);
-            if (!y || !m || !d) return '';
+
+            const y = Number(f.y.value);
+            const m = Number(f.m.value);
+            const d = Number(f.d.value);
+
+            if (!Number.isInteger(y) || y < 1 ||
+                !Number.isInteger(m) || m < 1 || m > 13 ||
+                !Number.isInteger(d) || d < 1 ||
+                d > ecMonthLength(y, m)) {
+                return '';
+            }
+
             const g = jdnToGc(ecToJdn(y, m, d));
             return g.year + '-' + pad(g.month) + '-' + pad(g.day);
         }
@@ -981,22 +1029,44 @@
             buttons.forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
         }
 
-        fields.forEach(initEcSelects);
+        fields.forEach(initEcFields);
         fields.forEach(f => setFromIso(f, f.hidden.value));
         setMode(form.dataset.cal === 'gc' ? 'gc' : 'ec', false);
         buttons.forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode, true)));
 
-        form.addEventListener('submit', function () {
+        form.addEventListener('submit', function (event) {
             const mode = form.dataset.cal;
+
             let from = readIso(fields[0], mode);
             let to = readIso(fields[1], mode);
+
+            const fromHasInput = mode === 'ec'
+                ? fields[0].d.value || fields[0].m.value || fields[0].y.value
+                : fields[0].gc.value;
+            const toHasInput = mode === 'ec'
+                ? fields[1].d.value || fields[1].m.value || fields[1].y.value
+                : fields[1].gc.value;
+
+            if (fromHasInput && !from) {
+                event.preventDefault();
+                alert('Please enter a valid Ethiopian DATE FROM.');
+                return;
+            }
+            if (toHasInput && !to) {
+                event.preventDefault();
+                alert('Please enter a valid Ethiopian DATE TO.');
+                return;
+            }
+
             if (from && to && from > to) { const t = from; from = to; to = t; }  // keep the range valid
+
             fields[0].hidden.value = from;
             fields[1].hidden.value = to;
         });
     })();
     </script>
-<script>
+
+    <script>
     // ===== Comment tags =====
     (function () {
         function render(box, tags) {
@@ -1039,6 +1109,102 @@
             if (tag) send(e.target.closest('.tag-box'), tag, 'add');
         });
     })();
+    </script>
+
+    <script>
+    // ===== Feedback classification and resolution =====
+    document.addEventListener('click', async function (event) {
+
+        const saveButton = event.target.closest('.management-save');
+        const historyButton = event.target.closest('.management-history');
+
+        if (saveButton) {
+            const box = saveButton.closest('.management-controls');
+
+            const id = box.dataset.id;
+            const category = box.querySelector('.feedback-category').value;
+            const status = box.querySelector('.feedback-status').value;
+            const note = box.querySelector('.feedback-note').value.trim();
+            const message = box.querySelector('.management-message');
+
+            if (!category) {
+                message.textContent = 'Please select a category.';
+                message.className = 'management-message error';
+                return;
+            }
+
+            if (status === 'resolved' && note.length < 3) {
+                message.textContent = 'Enter a resolution note before resolving.';
+                message.className = 'management-message error';
+                return;
+            }
+
+            saveButton.disabled = true;
+            saveButton.textContent = 'Saving...';
+
+            try {
+                const response = await fetch(`/admin/feedback/${id}/classify`, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ category: category, status: status, note: note })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error(data.error || 'Could not save changes.');
+                }
+
+                box.dataset.category = category;
+                box.dataset.status = status;
+
+                message.textContent = 'Changes saved successfully.';
+                message.className = 'management-message success';
+
+            } catch (error) {
+                message.textContent = error.message;
+                message.className = 'management-message error';
+            } finally {
+                saveButton.disabled = false;
+                saveButton.textContent = 'Save';
+            }
+        }
+
+        if (historyButton) {
+            const box = historyButton.closest('.management-controls');
+            const id = box.dataset.id;
+
+            try {
+                const response = await fetch(`/admin/feedback/${id}/history`, { credentials: 'same-origin' });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || 'Could not load history.');
+                }
+
+                const history = data.history || [];
+
+                if (!history.length) {
+                    alert('No classification history is available.');
+                    return;
+                }
+
+                const lines = history.map(item =>
+                    `${item.changed_at || ''}\n` +
+                    `Category: ${item.category || '-'}\n` +
+                    `Status: ${item.status || '-'}\n` +
+                    `Changed by: ${item.changed_by || '-'}\n` +
+                    `Note: ${item.note || '-'}`
+                );
+
+                alert(lines.join('\n\n--------------------\n\n'));
+
+            } catch (error) {
+                alert(error.message);
+            }
+        }
+    });
     </script>
 </body>
 </html>

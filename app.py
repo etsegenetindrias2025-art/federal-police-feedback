@@ -1,4 +1,4 @@
-from flask import Flask, flash, render_template, request, jsonify, session, redirect, url_for, send_file, send_from_directory, Response
+from flask import Flask, flash, render_template, request, jsonify, session, redirect, url_for, send_file, send_from_directory, Response, has_request_context
 import io
 import os
 import re
@@ -399,7 +399,7 @@ MESSAGES = {
         'daily_limit': 'ዛሬ በዚህ የጣት አሻራ አስተያየት አስገብተዋል፤ እባክዎ ነገ ይሞክሩ።',
         'unlisted_empty': 'እባክዎ ከማስገባትዎ በፊት የሚፈልጉትን አገልግሎት ወይም አስተያየት ይግለጹ።',
         'unlisted_ok': 'ጥያቄዎ በተሳካ ሁኔታ ተልኳል!',
-        'blocked_threat': '⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስላለው ራስ-ሰር ታግዷል፤ አልተላከም።',
+        'blocked_threat': '⚠️ መልእክትዎ አደገኛ ወይም አስፈራሪ ይዘት ስለለው ራስ-ሰር ታግዷል፤ አልተላከም።',
         'blocked_profanity': 'ያልተገባ ቃል ተገኝቷል። እባክዎን በትህትና አስተያየትዎን ያስቀምጡ።',
         'success_title': 'እናመሰግናለን! 😊',
         'success_msg': 'መልእክቱ ተልኳል አገልግሎቱን ስለተጠቀሙ እናመሰግናለን!!!',
@@ -442,7 +442,8 @@ SERVICE_NAMES_AM = {
     'hr': 'ሰው ሃብት አስተዳደር',
     'help_desk': 'የአይቲ እርዳታ ማዕከል',
     'other': 'አጠቃላይ ድጋፍ እና አስተዳደር',
-    'additional_request': 'ተጨማሪ ጥያቄ',
+    'transport': 'የትራንስፖርት እና የተሽከርካሪ አገልግሎቶች',
+    'cafeteria': 'የካፌቴሪያ እና የምግብ አገልግሎቶች',
 }
 
 SERVICE_NAMES_OM = {
@@ -454,7 +455,8 @@ SERVICE_NAMES_OM = {
     'hr': "Bulchiinsa Humna Namaa",
     'help_desk': "Giddugala Gargaarsa IT",
     'other': "Deeggarsa Waliigalaa fi Bulchiinsa",
-    'additional_request': "Gaaffii Dabalataa",
+    'transport': "Tajaajila geejjibaa fi konkolaataa",
+    'cafeteria': "Tajaajila kaafee fi nyaataa",
 }
 
 # "additional_request" is where unlisted requests are STORED, but it is
@@ -687,29 +689,85 @@ class FingerprintRecord(db.Model):
     timestamp = db.Column(db.DateTime, default=datetime.utcnow)
     last_used = db.Column(db.DateTime, default=datetime.utcnow)
 
-
 class Service(db.Model):  # pyright: ignore[reportGeneralTypeIssues]
     __tablename__ = 'services'
+
     id = db.Column(db.Integer, primary_key=True)
-    service_key = db.Column(db.String(50), unique=True, nullable=False)
-    service_name = db.Column(db.String(100), nullable=False)
+    service_key = db.Column(
+        db.String(50),
+        unique=True,
+        nullable=False
+    )
+    service_name = db.Column(
+        db.String(100),
+        nullable=False
+    )
+    category = db.Column(
+        db.Text,
+        nullable=True
+    )
+    amharic_name = db.Column(
+        db.String(150),
+        nullable=True
+    )
+    oromo_name = db.Column(
+        db.String(150),
+        nullable=True
+    )
 
-
-class SubService(db.Model):
+class SubService(db.Model):  # pyright: ignore[reportGeneralTypeIssues]
     __tablename__ = 'sub_services'
-    id = db.Column(db.Integer, primary_key=True)
-    service_key = db.Column(db.String(50), nullable=False)
-    sub_service_key = db.Column(db.String(50), nullable=False)
-    sub_service_name = db.Column(db.String(100), nullable=False)
-    amharic_name = db.Column(db.String(100), nullable=True)
 
+    id = db.Column(db.Integer, primary_key=True)
+
+    service_key = db.Column(
+        db.String(50),
+        nullable=False
+    )
+
+    sub_service_key = db.Column(
+        db.String(50),
+        nullable=False
+    )
+
+    sub_service_name = db.Column(
+        db.String(100),
+        nullable=False
+    )
+
+    amharic_name = db.Column(
+        db.String(100),
+        nullable=True
+    )
+
+    oromo_name = db.Column(
+        db.String(150),
+        nullable=True
+    )
 
 class AuditLog(db.Model):
     __tablename__ = 'audit_logs'
+
     id = db.Column(db.Integer, primary_key=True)
-    admin_user = db.Column(db.String(100), nullable=False)
-    action_description = db.Column(db.Text, nullable=False)
-    timestamp = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey('users.id'),
+        nullable=True
+    )
+
+    action = db.Column(db.String(200), nullable=True)
+
+    timestamp = db.Column(
+        db.DateTime,
+        default=datetime.utcnow
+    )
+
+    ip_address = db.Column(db.String(50), nullable=True)
+
+    admin_user = db.Column(db.String(100), nullable=True)
+
+    action_description = db.Column(db.Text, nullable=True)
 
 
 class Notification(db.Model):
@@ -981,10 +1039,19 @@ def _default_sub_service_rows():
         for s, items in DEFAULT_SUB_SERVICES.items() for (k, n, a) in items
     ]
 
-
 import kiosk_extras
-kiosk_extras.prepare(globals())   # new services (Transport, Cafeteria)
 
+import importlib
+
+try:
+    settings_extras = importlib.import_module("settings_extras")
+except ModuleNotFoundError:
+    # settings_extras is optional; app.py remains functional without it.
+    settings_extras = None
+
+kiosk_extras.prepare(globals())
+if settings_extras is not None:
+    settings_extras.prepare(globals())
 
 def init_db():
     with app.app_context():
@@ -998,11 +1065,11 @@ def init_db():
         # Skip the ~50 seeding look-ups when the tables are already filled:
         # every query is a network round trip to Neon.
         _already_seeded = (
-            Service.query.count() >= len(default_services)
-            and SubService.query.count() >= sum(len(v) for v in default_sub_services.values())
+            db.session.query(Service).count() >= len(default_services)
+            and db.session.query(SubService).count() >= sum(len(v) for v in default_sub_services.values())
         )
         for key, name in ([] if _already_seeded else default_services):
-            existing = Service.query.filter_by(service_key=key).first()
+            existing = db.session.query(Service).filter_by(service_key=key).first()
             if not existing:
                 svc = Service()
                 svc.service_key = key
@@ -1012,7 +1079,7 @@ def init_db():
 
         for s_key, sub_list in ({} if _already_seeded else default_sub_services).items():
             for sub_key, sub_name, amh_name in sub_list:
-                existing = SubService.query.filter_by(service_key=s_key, sub_service_key=sub_key).first()
+                existing = db.session.query(SubService).filter_by(service_key=s_key, sub_service_key=sub_key).first()
                 if not existing:
                     ss = SubService()
                     ss.service_key = s_key
@@ -1023,7 +1090,7 @@ def init_db():
 
         # Migration for older database versions:
         # move the old HR sub-service from "other" to the new "hr" service.
-        old_hr = SubService.query.filter_by(
+        old_hr = db.session.query(SubService).filter_by(
             service_key="other",
             sub_service_key="hr"
         ).first()
@@ -1033,7 +1100,7 @@ def init_db():
             old_hr.amharic_name = "ሰው ሃብት"
 
         # Keep historical feedback records consistent with the new main service.
-        old_hr_feedbacks = Feedback.query.filter_by(
+        old_hr_feedbacks = db.session.query(Feedback).filter_by(
             service_name="other",
             sub_service="hr"
         ).all()
@@ -1078,22 +1145,35 @@ else:
     print("[startup] Skipped default-data initialization (database unreachable).")
 
 
-def log_admin_action(username, description):
+
+def log_admin_action(username, description, action=None):
     try:
         with app.app_context():
-            # Clear any dangling failed-transaction state from an earlier
-            # query in this request so this insert doesn't get dropped.
-            db.session.rollback()
             log = AuditLog()
+
             log.admin_user = str(username)
             log.action_description = str(description)
+
+            # Store the action type.
+            log.action = action or "admin_activity"
+
+            # Capture the client IP when a Flask request is active.
+            if has_request_context():
+                forwarded_for = request.headers.get("X-Forwarded-For", "")
+                if forwarded_for:
+                    log.ip_address = forwarded_for.split(",")[0].strip()
+                else:
+                    log.ip_address = request.remote_addr
+
+            log.timestamp = datetime.utcnow()
+
             db.session.add(log)
             db.session.commit()
+
     except Exception:
         db.session.rollback()
-        print("=== Error logging audit trail (see traceback below) ===")
+        print("=== Error logging audit trail ===")
         traceback.print_exc()
-
 
 def get_service_map(lang='en', include_additional=False):
     """{service_key: display_name}.
@@ -1344,7 +1424,7 @@ def _read_uploaded_audio():
 #
 # This is NOT a service category any more -- it's the box at the bottom
 # of the services page. It is stored with service_name='additional_request'
-# but never shown in the citizen's category list.
+# but never shown in the citizen
 # ----------------------------------------------------
 @app.route('/submit-unlisted', methods=['POST'])
 def submit_unlisted():
@@ -1982,96 +2062,214 @@ def thank_you_page():
 # ----------------------------------------------------
 @app.route('/api/departments')
 def get_departments():
-    try:
-        try:
-            rows = SubService.query.all()
-        except Exception as db_error:
-            db.session.rollback()
-            print("[db] Could not read the sub-services, using the built-in list:", repr(db_error))
-            rows = []
-        if not rows:
-            rows = _default_sub_service_rows()
+    """
+    Load all departments and sub-services from PostgreSQL.
 
-        category_meta = {
-            "police_clearance": {
-                "title": {"en": "Police Clearance & Records", "am": "የፖሊስ ክሊራንስ እና መዛግብት"},
-                "description": {"en": "New clearance, renewal, and record verification", "am": "አዲስ ክሊራንስ፣ እድሳት እና መዛግብት ማረጋገጫ"},
-                "icon": "fa-id-card"
+    Supported languages:
+        en = English
+        am = Amharic
+        om = Afaan Oromoo
+
+    PostgreSQL is the source of truth.
+    """
+
+    try:
+        # --------------------------------------------------
+        # 1. LOAD MAIN SERVICES AND SUB-SERVICES FROM DATABASE
+        # --------------------------------------------------
+
+        services = Service.query.order_by(Service.id.asc()).all()
+
+        sub_services = (
+            SubService.query
+            .order_by(SubService.id.asc())
+            .all()
+        )
+
+        # --------------------------------------------------
+        # 2. LANGUAGE TRANSLATIONS
+        # --------------------------------------------------
+
+        service_names_am = globals().get('SERVICE_NAMES_AM', {})
+        service_names_om = globals().get('SERVICE_NAMES_OM', {})
+
+        # Optional dictionary for Afaan Oromoo sub-service names.
+        # Add your translations here when ready.
+        sub_service_names_om = globals().get(
+            'SUB_SERVICE_NAMES_OM', {}
+        )
+
+        # Optional dictionary for Amharic sub-service names.
+        sub_service_names_am = {}
+
+        # --------------------------------------------------
+        # 3. CATEGORY PRESENTATION SETTINGS
+        # These control appearance, not database records.
+        # --------------------------------------------------
+
+        category_icons = {
+            'police_clearance': 'fa-id-card',
+            'complaint': 'fa-magnifying-glass',
+            'hospital': 'fa-hospital',
+            'logistics': 'fa-truck-fast',
+            'education_training': 'fa-graduation-cap',
+            'hr': 'fa-users-gear',
+            'help_desk': 'fa-headset',
+            'other': 'fa-building-shield',
+            'transport': 'fa-truck',
+            'cafeteria': 'fa-utensils'
+        }
+
+        category_descriptions = {
+            'police_clearance': {
+                'en': 'Criminal record and police clearance services',
+                'am': 'የፖሊስ ክሊራንስ እና የወንጀል መዝገብ አገልግሎቶች',
+                'om': 'Tajaajila ragaa qulqullinaa fi galmee yakkaa'
             },
-            "complaint": {
-                "title": {"en": "Crime Investigation & Complaints", "am": "የወንጀል ምርመራ እና ቅሬታዎች"},
-                "description": {"en": "Crime report filing, public complaint office, follow-ups", "am": "የወንጀል ሪፖርት ማቅረቢያ፣ የህዝብ ቅሬታ ቢሮ"},
-                "icon": "fa-magnifying-glass"
+            'complaint': {
+                'en': 'Crime investigation and public complaints',
+                'am': 'የወንጀል ምርመራ እና የህዝብ ቅሬታዎች',
+                'om': 'Qorannoo yakkaa fi komii uummataa'
             },
-            "hospital": {
-                "title": {"en": "Medical Services", "am": "የህክምና አገልግሎቶች"},
-                "description": {"en": "OPD, emergency, pharmacy, and laboratory", "am": "የውጪ ህሙማን፣ አስቸኳይ ጊዜ፣ ፋርማሲ እና ላቦራቶሪ"},
-                "icon": "fa-hospital"
+            'hospital': {
+                'en': 'Medical and healthcare services',
+                'am': 'የህክምና እና የጤና አገልግሎቶች',
+                'om': 'Tajaajila yaalaa fi fayyaa'
             },
-            "logistics": {
-                "title": {"en": "Logistics & Fleet", "am": "ሎጂስቲክስ እና መኪና አስተዳደር"},
-                "description": {"en": "Vehicle management, garage, and inventory", "am": "የተሽከርካሪ አስተዳደር፣ ጋራጅ እና ዕቃ ግምጃ ቤት"},
-                "icon": "fa-truck-fast"
+            'logistics': {
+                'en': 'Logistics, vehicles and equipment',
+                'am': 'የሎጂስቲክስ፣ ተሽከርካሪ እና መሳሪያ አገልግሎቶች',
+                'om': 'Tajaajila loojistikii, konkolaataa fi meeshaalee'
             },
-            "education_training": {
-                "title": {"en": "Education & Training", "am": "ትምህርት እና ስልጠና"},
-                "description": {"en": "Student registration, training, and academic records", "am": "የተማሪዎች ምዝገባ፣ ስልጠና እና የአካዳሚክ መዛግብት"},
-                "icon": "fa-graduation-cap"
+            'education_training': {
+                'en': 'Education and training services',
+                'am': 'የትምህርት እና የስልጠና አገልግሎቶች',
+                'om': 'Tajaajila barnootaa fi leenjii'
             },
-            "hr": {
-                "title": {"en": "Human Resources", "am": "ሰው ሃብት አስተዳደር"},
-                "description": {"en": "Talent acquisition, payroll, and operations", "am": "የሰራተኛ ቅጥር፣ የደመወዝ ክፍያ እና አስተዳደር"},
-                "icon": "fa-users-gear"
+            'hr': {
+                'en': 'Human resources management',
+                'am': 'የሰው ሀብት አስተዳደር',
+                'om': 'Bulchiinsa qabeenya namaa'
             },
-            "help_desk": {
-                "title": {"en": "IT Help Desk", "am": "የአይቲ እርዳታ ማዕከል"},
-                "description": {"en": "Hardware maintenance, networking, and software support", "am": "የሃርድዌር ጥገና፣ ኔትወርክ እና ሶፍትዌር ድጋፍ"},
-                "icon": "fa-headset"
+            'help_desk': {
+                'en': 'IT support and technical assistance',
+                'am': 'የአይቲ ድጋፍ እና ቴክኒካዊ እገዛ',
+                'om': 'Deeggarsa IT fi gargaarsa teeknikaa'
             },
-            "other": {
-                "title": {"en": "General Support & Admin", "am": "አጠቃላይ ድጋፍ እና አስተዳደር"},
-                "description": {"en": "Reception, ICT support, finance, and administration", "am": "እንግዳ መቀበያ፣ ፋይናንስ እና አስተዳደር"},
-                "icon": "fa-building-shield"
+            'other': {
+                'en': 'General support and administration',
+                'am': 'አጠቃላይ ድጋፍ እና አስተዳደር',
+                'om': 'Deeggarsa waliigalaa fi bulchiinsa'
+            },
+            'transport': {
+                'en': 'Transport and vehicle-related services',
+                'am': 'የትራንስፖርት እና የተሽከርካሪ አገልግሎቶች',
+                'om': 'Tajaajila geejjibaa fi konkolaataa'
+            },
+            'cafeteria': {
+                'en': 'Cafeteria and food services',
+                'am': 'የካፌቴሪያ እና የምግብ አገልግሎቶች',
+                'om': 'Tajaajila kaafee fi nyaataa'
             }
         }
 
+        # --------------------------------------------------
+        # 4. BUILD DEPARTMENTS DYNAMICALLY
+        # --------------------------------------------------
+
         departments = {}
-        for row in rows:
-            s_key = row.service_key
-            # Unlisted requests are not a department/category.
-            if s_key in HIDDEN_CATEGORY_KEYS:
+
+        for service in services:
+
+            service_key = service.service_key
+
+            if service_key in HIDDEN_CATEGORY_KEYS:
                 continue
-            if s_key not in departments:
-                meta = category_meta.get(s_key, {
-                    "title": {"en": s_key.replace('_', ' ').title(), "am": s_key},
-                    "description": {"en": "Department services and inquiries", "am": "የምድብ አገልግሎቶች"},
-                    "icon": "fa-folder"
-                })
-                departments[s_key] = {
-                    "title": meta["title"],
-                    "description": meta["description"],
-                    "icon": meta["icon"],
-                    "items": []
-                }
 
-            clean_amharic = row.amharic_name
-            if clean_amharic and '?' in clean_amharic:
-                clean_amharic = row.sub_service_name
+            english_title = service.service_name
 
-            departments[s_key]["items"].append({
-                "id": row.sub_service_key,
-                "name": {
-                    "en": row.sub_service_name,
-                    "am": clean_amharic or row.sub_service_name
+            amharic_title = service_names_am.get(
+                service_key,
+                english_title
+            )
+
+            oromo_title = service_names_om.get(
+                service_key,
+                english_title
+            )
+
+            departments[service_key] = {
+                'title': {
+                    'en': english_title,
+                    'am': amharic_title,
+                    'om': oromo_title
                 },
-                "icon": "fa-file-lines"
+                'description': category_descriptions.get(
+                    service_key,
+                    {
+                        'en': 'Department services and inquiries',
+                        'am': 'የምድብ አገልግሎቶች',
+                        'om': 'Tajaajilaa fi gaaffilee kutaa'
+                    }
+                ),
+                'icon': category_icons.get(
+                    service_key,
+                    'fa-folder'
+                ),
+                'items': []
+            }
+
+        # --------------------------------------------------
+        # 5. ADD SUB-SERVICES FROM POSTGRESQL
+        # --------------------------------------------------
+
+        for row in sub_services:
+
+            service_key = row.service_key
+
+            if service_key in HIDDEN_CATEGORY_KEYS:
+                continue
+
+            # Skip sub-services whose main service is not available.
+            if service_key not in departments:
+                continue
+
+            amharic_name = row.amharic_name
+
+            if not amharic_name or '?' in amharic_name:
+                amharic_name = sub_service_names_am.get(
+                    row.sub_service_key,
+                    row.sub_service_name
+                )
+
+            oromo_name = sub_service_names_om.get(
+                row.sub_service_key,
+                row.sub_service_name
+            )
+
+            departments[service_key]['items'].append({
+                'id': row.sub_service_key,
+                'name': {
+                    'en': row.sub_service_name,
+                    'am': amharic_name,
+                    'om': oromo_name
+                },
+                'icon': 'fa-file-lines'
             })
 
-        return jsonify(departments)
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
+        # --------------------------------------------------
+        # 6. RETURN JSON
+        # --------------------------------------------------
 
+        return jsonify(departments)
+
+    except Exception:
+        db.session.rollback()
+        traceback.print_exc()
+
+        return jsonify({
+            'error': 'Unable to load departments from the database.'
+        }), 500
 
 # ----------------------------------------------------
 # FINGERPRINT API ROUTES (WebAuthn platform-biometric verification)
@@ -2298,9 +2496,6 @@ def voice_guide(page_key):
             _generate_tts_audio(text, voice, file_path)
         except Exception as e:
             print("VOICE GUIDE TTS ERROR:", str(e))
-            if os.path.exists(file_path):
-                os.remove(file_path)
-            return jsonify({"status": "error", "message": "Voice guide is temporarily unavailable."}), 503
 
     return send_from_directory(TTS_CACHE_DIR, f"{cache_key}.mp3", mimetype='audio/mpeg')
 
@@ -2581,7 +2776,7 @@ def post_comment():
         }), 400
 
     # Save clean comment to database...
-    return jsonify({"success": "Comment posted successfully!"}), 200
+    return jsonify({"success": "Comment posted successfully!"}, 200)
 
 
 @app.route('/api/notifications/unread-count')
@@ -2792,97 +2987,414 @@ def admin_audit_logs():
         log_count=len(logs)
     )
 
-
 @app.route('/admin/settings', methods=['GET', 'POST'])
 def admin_settings():
     if not session.get('admin_user'):
         return redirect(url_for('admin_login'))
 
-    is_general = session.get('admin_user') in ['admin', 'admin gen', 'admin_federal_police']
+    logged_in_admin = session.get('admin_user')
+
+    is_general = logged_in_admin in [
+        'admin',
+        'admin gen',
+        'admin_federal_police'
+    ]
 
     message = None
     error = None
 
     if request.method == 'POST':
-        action = request.form.get('action')
+        action = request.form.get('action', '').strip()
 
-        if action == 'preferences':
-            message = "System preferences updated successfully."
+        try:
 
-        elif action == 'password':
-            current_password = request.form.get('current_password')
-            new_password = request.form.get('new_password')
-            message = "Password updated successfully."
+            # =================================================
+            # ADD MAIN SERVICE
+            # =================================================
+            if action == 'add_service' and is_general:
 
-        elif action == 'add_service' and is_general:
-            service_key = request.form.get('service_key', '').strip().lower().replace(' ', '_')
-            service_name = request.form.get('service_name', '').strip()
-            if service_key in HIDDEN_CATEGORY_KEYS:
-                error = "This key is reserved for unlisted requests and can't be a service category."
-            elif service_key and service_name:
-                existing = Service.query.filter_by(service_key=service_key).first()
-                if not existing:
+                service_key = (
+                    request.form.get('service_key', '')
+                    .strip().lower().replace(' ', '_')
+                )
+
+                service_name = request.form.get(
+                    'service_name', ''
+                ).strip()
+
+                amharic_name = request.form.get(
+                    'amharic_name', ''
+                ).strip()
+
+                oromo_name = request.form.get(
+                    'oromo_name', ''
+                ).strip()
+
+                valid_key = (
+                    bool(service_key)
+                    and all(
+                        c.isalnum() or c in '_-'
+                        for c in service_key
+                    )
+                )
+
+                if not valid_key:
+                    error = (
+                        "Invalid service key. Use letters, "
+                        "numbers, underscores or hyphens."
+                    )
+
+                elif service_key in HIDDEN_CATEGORY_KEYS:
+                    error = "This service key is reserved."
+
+                elif not service_name:
+                    error = "English service name is required."
+
+                elif Service.query.filter_by(
+                    service_key=service_key
+                ).first():
+                    error = "This service key already exists."
+
+                else:
                     new_service = Service()
                     new_service.service_key = service_key
                     new_service.service_name = service_name
+                    new_service.amharic_name = amharic_name or None
+                    new_service.oromo_name = oromo_name or None
+
                     db.session.add(new_service)
                     db.session.commit()
-                    log_admin_action(session.get('admin_user'), f"Added new service: {service_key}")
-                    message = f"Service '{service_name}' added successfully."
+
+                    log_admin_action(
+                        logged_in_admin,
+                        f"Added new service: {service_key}",
+                        action="add_service"
+                    )
+
+                    message = "Service added successfully."
+
+            # =================================================
+            # UPDATE MAIN SERVICE
+            # =================================================
+            elif action == 'update_service' and is_general:
+
+                service_key = request.form.get(
+                    'service_key', ''
+                ).strip()
+
+                new_service_name = request.form.get(
+                    'new_service_name', ''
+                ).strip()
+
+                new_amharic_name = request.form.get(
+                    'new_amharic_name', ''
+                ).strip()
+
+                new_oromo_name = request.form.get(
+                    'new_oromo_name', ''
+                ).strip()
+
+                service = Service.query.filter_by(
+                    service_key=service_key
+                ).first()
+
+                if not service:
+                    error = "Service not found."
+
+                elif not new_service_name:
+                    error = "English service name is required."
+
                 else:
-                    error = "Service key already exists."
+                    service.service_name = new_service_name
+                    service.amharic_name = new_amharic_name or None
+                    service.oromo_name = new_oromo_name or None
+
+                    db.session.commit()
+
+                    log_admin_action(
+                        logged_in_admin,
+                        f"Updated service: {service_key}",
+                        action="update_service"
+                    )
+
+                    message = "Service updated successfully."
+
+            # =================================================
+            # DELETE MAIN SERVICE
+            # =================================================
+            elif action == 'delete_service' and is_general:
+
+                service_key = request.form.get(
+                    'service_key', ''
+                ).strip()
+
+                service = Service.query.filter_by(
+                    service_key=service_key
+                ).first()
+
+                if not service:
+                    error = "Service not found."
+
+                else:
+                    # Delete associated sub-services first.
+                    SubService.query.filter_by(
+                        service_key=service_key
+                    ).delete(synchronize_session=False)
+
+                    db.session.delete(service)
+                    db.session.commit()
+
+                    log_admin_action(
+                        logged_in_admin,
+                        f"Deleted service: {service_key}",
+                        action="delete_service"
+                    )
+
+                    message = (
+                        "Service and its sub-services deleted."
+                    )
+
+            # =================================================
+            # ADD SUB-SERVICE
+            # =================================================
+            elif action == 'add_sub_service' and is_general:
+
+                parent_service_key = request.form.get(
+                    'parent_service_key', ''
+                ).strip()
+
+                sub_service_key = (
+                    request.form.get('sub_service_key', '')
+                    .strip().lower().replace(' ', '_')
+                )
+
+                sub_service_name = request.form.get(
+                    'sub_service_name', ''
+                ).strip()
+
+                amharic_name = request.form.get(
+                    'amharic_name', ''
+                ).strip()
+
+                oromo_name = request.form.get(
+                    'oromo_name', ''
+                ).strip()
+
+                parent_service = Service.query.filter_by(
+                    service_key=parent_service_key
+                ).first()
+
+                valid_sub_key = (
+                    bool(sub_service_key)
+                    and all(
+                        c.isalnum() or c in '_-'
+                        for c in sub_service_key
+                    )
+                )
+
+                existing_sub = SubService.query.filter_by(
+                    service_key=parent_service_key,
+                    sub_service_key=sub_service_key
+                ).first()
+
+                if not parent_service:
+                    error = "Parent service not found."
+
+                elif not valid_sub_key:
+                    error = "Invalid sub-service key."
+
+                elif not sub_service_name:
+                    error = (
+                        "English sub-service name is required."
+                    )
+
+                elif existing_sub:
+                    error = "This sub-service already exists."
+
+                else:
+                    new_sub_service = SubService()
+                    new_sub_service.service_key = parent_service_key
+                    new_sub_service.sub_service_key = sub_service_key
+                    new_sub_service.sub_service_name = sub_service_name
+                    new_sub_service.amharic_name = amharic_name or None
+                    new_sub_service.oromo_name = oromo_name or None
+
+                    db.session.add(new_sub_service)
+                    db.session.commit()
+
+                    log_admin_action(
+                        logged_in_admin,
+                        (
+                            f"Added sub-service: {sub_service_key} "
+                            f"to {parent_service_key}"
+                        ),
+                        action="add_sub_service"
+                    )
+
+                    message = "Sub-service added successfully."
+
+            # =================================================
+            # UPDATE SUB-SERVICE
+            # =================================================
+            elif action == 'update_sub_service' and is_general:
+
+                parent_service_key = request.form.get(
+                    'parent_service_key', ''
+                ).strip()
+
+                sub_service_key = request.form.get(
+                    'sub_service_key', ''
+                ).strip()
+
+                new_sub_service_name = request.form.get(
+                    'new_sub_service_name', ''
+                ).strip()
+
+                new_amharic_name = request.form.get(
+                    'new_amharic_name', ''
+                ).strip()
+
+                new_oromo_name = request.form.get(
+                    'new_oromo_name', ''
+                ).strip()
+
+                sub_service = SubService.query.filter_by(
+                    service_key=parent_service_key,
+                    sub_service_key=sub_service_key
+                ).first()
+
+                if not sub_service:
+                    error = "Sub-service not found."
+
+                elif not new_sub_service_name:
+                    error = (
+                        "English sub-service name is required."
+                    )
+
+                else:
+                    sub_service.sub_service_name = new_sub_service_name
+                    sub_service.amharic_name = new_amharic_name or None
+                    sub_service.oromo_name = new_oromo_name or None
+
+                    db.session.commit()
+
+                    log_admin_action(
+                        logged_in_admin,
+                        f"Updated sub-service: {sub_service_key}",
+                        action="update_sub_service"
+                    )
+
+                    message = "Sub-service updated successfully."
+
+            # =================================================
+            # DELETE SUB-SERVICE
+            # =================================================
+            elif action == 'delete_sub_service' and is_general:
+
+                parent_service_key = request.form.get(
+                    'parent_service_key', ''
+                ).strip()
+
+                sub_service_key = request.form.get(
+                    'sub_service_key', ''
+                ).strip()
+
+                sub_service = SubService.query.filter_by(
+                    service_key=parent_service_key,
+                    sub_service_key=sub_service_key
+                ).first()
+
+                if not sub_service:
+                    error = "Sub-service not found."
+
+                else:
+                    db.session.delete(sub_service)
+                    db.session.commit()
+
+                    log_admin_action(
+                        logged_in_admin,
+                        f"Deleted sub-service: {sub_service_key}",
+                        action="delete_sub_service"
+                    )
+
+                    message = "Sub-service deleted successfully."
+
+            # =================================================
+            # SYSTEM PREFERENCES
+            # =================================================
+            elif action == 'preferences':
+
+                error = (
+                    "Preferences have not yet been connected "
+                    "to persistent database settings."
+                )
+
+            # =================================================
+            # PASSWORD
+            # =================================================
+            elif action == 'password':
+
+                error = (
+                    "Password updating is not connected in this "
+                    "route. Your existing authentication system "
+                    "must be checked before implementing it."
+                )
+
             else:
-                error = "Both service key and name are required."
+                error = (
+                    "Invalid action or insufficient "
+                    "administrator permissions."
+                )
 
-        elif action == 'update_service' and is_general:
-            service_key = request.form.get('service_key')
-            new_service_name = request.form.get('new_service_name', '').strip()
-            service_to_update = Service.query.filter_by(service_key=service_key).first()
-            if service_to_update and new_service_name:
-                service_to_update.service_name = new_service_name
-                db.session.commit()
-                log_admin_action(session.get('admin_user'), f"Updated service: {service_key}")
-                message = "Service updated successfully."
-            else:
-                error = "Service not found or invalid name."
+        except Exception:
+            db.session.rollback()
+            traceback.print_exc()
 
-        elif action == 'delete_service' and is_general:
-            service_key = request.form.get('service_key')
-            service_to_delete = Service.query.filter_by(service_key=service_key).first()
-            if service_to_delete:
-                db.session.delete(service_to_delete)
-                db.session.commit()
-                log_admin_action(session.get('admin_user'), f"Deleted service: {service_key}")
-                message = "Service deleted successfully."
-            else:
-                error = "Service not found."
+            error = (
+                "An error occurred. The database changes "
+                "were rolled back."
+            )
 
-        elif action == 'add_sub_service' and is_general:
-            message = "Sub-service added successfully."
+    # =========================================================
+    # LOAD MAIN SERVICES FROM POSTGRESQL
+    # =========================================================
+    services = (
+        Service.query
+        .order_by(Service.service_name.asc())
+        .all()
+    )
 
-        elif action == 'update_sub_service' and is_general:
-            message = "Sub-service updated successfully."
+    services = [
+        s for s in services
+        if s.service_key not in HIDDEN_CATEGORY_KEYS
+    ]
 
-        elif action == 'delete_sub_service' and is_general:
-            message = "Sub-service deleted successfully."
+    service_map = {
+        s.service_key: s.service_name
+        for s in services
+    }
 
-    services = [s for s in Service.query.all() if s.service_key not in HIDDEN_CATEGORY_KEYS]
-    service_map = {s.service_key: s.service_name for s in services}
+    # =========================================================
+    # LOAD SUB-SERVICES FROM POSTGRESQL
+    # =========================================================
+    sub_services = (
+        SubService.query
+        .order_by(
+            SubService.service_key.asc(),
+            SubService.sub_service_name.asc()
+        )
+        .all()
+    )
 
     return render_template(
         'admin_settings.html',
         services=services,
         service_map=service_map,
+        sub_services=sub_services,
         is_general=is_general,
         message=message,
         error=error
     )
-
-
-@app.route('/example-route')
-def example_route():
-    services = Service.query.all()
-    return render_template('services.html', services=services)
 
 
 @app.route('/admin/export/<format_type>')
@@ -3017,7 +3529,7 @@ def telegram_lookup_chat(username):
     person's @username) when they press Start, so we read it from the bot's
     recent updates and remember it. Returns the chat id or None."""
     token = os.getenv('TELEGRAM_BOT_TOKEN')
-    wanted = username.lstrip('@').lower()
+    wanted = username.lstrip('@')
     chats = _load_telegram_chats()
 
     if token:
@@ -3029,11 +3541,15 @@ def telegram_lookup_chat(username):
             changed = False
             for update in result.get('result', []):
                 for key in ('message', 'edited_message', 'my_chat_member'):
-                    chat = (update.get(key) or {}).get('chat') or {}
-                    if chat.get('type') == 'private' and chat.get('username'):
-                        name = chat['username'].lower()
-                        if chats.get(name) != chat['id']:
-                            chats[name] = chat['id']
+                    chat = (update.get(key) or {}).get('chat')
+
+                   
+
+                    if chat:
+                        chat_id = chat.get('id')
+                        username = chat.get('username')
+                        if chat_id and username and username.lower() == wanted:
+                            chats[wanted] = str(chat_id)
                             changed = True
             if changed:
                 try:
@@ -3078,8 +3594,9 @@ def send_report_telegram(chat_id, file_bytes, filename, mimetype, caption, displ
 def share_status():
     """Tells the share window which channels are already set up in .env."""
     logged_in_admin = session.get('admin_user')
-    if not logged_in_admin or logged_in_admin not in get_admin_credentials():
-        return jsonify({"email": False, "telegram": False}), 401
+    admin_credentials = get_admin_credentials()
+    if not logged_in_admin or logged_in_admin not in admin_credentials:
+        return jsonify({"unread_count": 0}), 401
     return jsonify({
         "email": bool(os.getenv('SMTP_HOST') and os.getenv('SMTP_USER') and os.getenv('SMTP_PASSWORD')),
         "telegram": bool(os.getenv('TELEGRAM_BOT_TOKEN')),
